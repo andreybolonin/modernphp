@@ -33,7 +33,17 @@ func Profile() ([]Recipe, Recipe, []string) {
 	php.Commands = append([][]string{
 		{"cp", "-r", dependencyRoot + "redis-source", "ext/redis"},
 		{"./buildconf", "--force"},
-		append([]string{"env", "PKG_CONFIG=pkg-config --static", "PKG_CONFIG_PATH=" + strings.Join(pc, ":")}, cfg...),
+		append([]string{"env", "PKG_CONFIG=pkg-config --static", "PKG_CONFIG_PATH=" + strings.Join(pc, ":"),
+			"/bin/sh", "-c", `# PHP_CHECK_LIBRARY expands PGSQL_LIBS into LDFLAGS before the test object.
+# Keep the archives at the end of the command as well for configure's static link probes.
+LIBS="$(pkg-config --static --libs libpq)" || exit
+export LIBS
+"$@" || {
+	status=$?
+	if test -f config.log; then cat config.log >&2; fi
+	exit "$status"
+}
+`, "configure-php"}, cfg...),
 	}, php.Commands[1:len(php.Commands)-1]...)
 	php.Commands = append(php.Commands,
 		[]string{"cp", "Zend/LICENSE", php.InstallPath + "/licenses/Zend.txt"},
