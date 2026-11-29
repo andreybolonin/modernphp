@@ -105,40 +105,59 @@ func fetchSource(ctx context.Context, root string, recipe Recipe) (string, error
 		return "", err
 	}
 	defer os.RemoveAll(tmp)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, recipe.Source, nil)
-	if err != nil {
-		return "", err
-	}
+	dest := filepath.Join(tmp, "source.tar.gz")
 	client := &http.Client{Timeout: 12 * time.Minute}
+	for attempt := range 3 {
+		retry, err := downloadSource(ctx, client, recipe.Source, dest)
+		if err == nil {
+			if err := verifySource(dest, recipe.SourceSHA256); err != nil {
+				return "", err
+			}
+			return path, os.Rename(tmp, path)
+		}
+		if !retry || attempt == 2 {
+			return "", err
+		}
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(time.Duration(attempt+1) * time.Second):
+		}
+	}
+	panic("unreachable")
+}
+
+func downloadSource(ctx context.Context, client *http.Client, url, dest string) (bool, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return false, err
+	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", err
+		return ctx.Err() == nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("download %s: %s", recipe.ID, resp.Status)
+		return resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500,
+			fmt.Errorf("download source: %s", resp.Status)
 	}
-	dest := filepath.Join(tmp, "source.tar.gz")
-	file, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	file, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0600)
 	if err != nil {
-		return "", err
+		return false, err
 	}
 	const limit = 128 << 20
 	size, copyErr := io.Copy(file, io.LimitReader(resp.Body, limit+1))
 	closeErr := file.Close()
 	if copyErr != nil {
-		return "", copyErr
+		return ctx.Err() == nil, copyErr
 	}
 	if closeErr != nil {
-		return "", closeErr
+		return false, closeErr
 	}
 	if size > limit {
-		return "", errors.New("source archive exceeds size limit")
+		return false, errors.New("source archive exceeds size limit")
 	}
-	if err := verifySource(dest, recipe.SourceSHA256); err != nil {
-		return "", err
-	}
-	return path, os.Rename(tmp, path)
+	return false, nil
 }
 
 func verifySource(path, want string) error {

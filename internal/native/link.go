@@ -25,7 +25,7 @@ RUN set -eu; \
   export CGO_CFLAGS="$(/opt/modernphp/php/bin/php-config --includes) -DFRANKENPHP_VERSION=1.14.0"; \
   cpp_archive="$(g++ -print-file-name=libstdc++.a)"; \
   php_libs="$(/opt/modernphp/php/bin/php-config --libs | sed "s@-lstdc++\$@$cpp_archive@; s@-lstdc++ @$cpp_archive @g")"; \
-  export CGO_LDFLAGS="/opt/modernphp/php/lib/libphp.a $(/opt/modernphp/php/bin/php-config --ldflags) $php_libs -lpthread"; \
+  export CGO_LDFLAGS="-L/opt/modernphp/php/lib -lphp $(/opt/modernphp/php/bin/php-config --ldflags) $php_libs -lpthread"; \
   cd caddy; \
   go build -mod=readonly -trimpath -buildmode=pie -tags=nobrotli,nowatcher,nomercure -ldflags="-linkmode=external -extldflags=-static-libgcc" -o /out/app ./frankenphp; \
   go version -m /out/app >/out/licenses/build-info.txt; \

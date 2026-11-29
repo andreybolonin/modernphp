@@ -114,11 +114,11 @@ func libpq() Recipe {
 		{"env", "CFLAGS=-O2 -fPIC", "PKG_CONFIG_PATH=" + ssl + "/lib/pkgconfig", "./configure",
 			"--prefix=" + dependencyRoot + r.ID, "--with-ssl=openssl", "--without-icu", "--without-readline", "--without-zlib",
 			"--with-includes=" + ssl + "/include", "--with-libraries=" + ssl + "/lib"},
-		{"make", "-j4", "-C", "src/interfaces/libpq"},
-		{"make", "-C", "src/include", "install", "DESTDIR=/install"},
-		{"make", "-C", "src/interfaces/libpq", "install", "DESTDIR=/install"},
-		{"find", r.InstallPath, "-type", "l", "-delete"},
-		{"find", r.InstallPath + "/lib", "-name", "libpq.so*", "-delete"},
+		{"make", "-j4", "-C", "src/interfaces/libpq", "all-static-lib", "libpq.pc"},
+		{"make", "-C", "src/interfaces/libpq", "install-lib-static", "install-lib-pc", "DESTDIR=/install"},
+		{"install", "-d", r.InstallPath + "/include"},
+		{"install", "-m", "644", "src/interfaces/libpq/libpq-fe.h", "src/interfaces/libpq/libpq-events.h",
+			"src/include/postgres_ext.h", "src/include/pg_config_ext.h", r.InstallPath + "/include/"},
 	}
 	return r.withLicense("COPYRIGHT")
 }
