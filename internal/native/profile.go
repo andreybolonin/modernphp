@@ -107,7 +107,7 @@ func icu() Recipe {
 func libpq() Recipe {
 	r := library("libpq", "18.7", "https://ftp.postgresql.org/pub/source/v18.7/postgresql-18.7.tar.gz",
 		"19c2dc7d8520e10532d082b43c36c4d2dcc6cd9e40506c6f598e7338f84bbde7", "PostgreSQL")
-	r.Outputs = []string{"lib/libpq.a", "include/libpq-fe.h", "lib/pkgconfig/libpq.pc"}
+	r.Outputs = []string{"lib/libpq.a", "lib/libpgcommon.a", "lib/libpgport.a", "include/libpq-fe.h", "lib/pkgconfig/libpq.pc"}
 	r.Dependencies = []string{"openssl"}
 	ssl := dependencyRoot + "openssl"
 	r.Commands = [][]string{
@@ -116,6 +116,9 @@ func libpq() Recipe {
 			"--with-includes=" + ssl + "/include", "--with-libraries=" + ssl + "/lib"},
 		{"make", "-j4", "-C", "src/interfaces/libpq", "all-static-lib", "libpq.pc"},
 		{"make", "-C", "src/interfaces/libpq", "install-lib-static", "install-lib-pc", "DESTDIR=/install"},
+		{"make", "-C", "src/common", "libpgcommon.a"},
+		{"make", "-C", "src/port", "libpgport.a"},
+		{"install", "-m", "644", "src/common/libpgcommon.a", "src/port/libpgport.a", r.InstallPath + "/lib/"},
 		{"install", "-d", r.InstallPath + "/include"},
 		{"install", "-m", "644", "src/interfaces/libpq/libpq-fe.h", "src/interfaces/libpq/libpq-events.h",
 			"src/include/postgres_ext.h", "src/include/pg_config_ext.h", r.InstallPath + "/include/"},
