@@ -32,13 +32,13 @@ func Profile() ([]Recipe, Recipe, []string) {
 	}
 	php.Commands = append([][]string{
 		{"cp", "-r", dependencyRoot + "redis-source", "ext/redis"},
+		// AC_CHECK_LIB places its fifth argument after the probe object.
+		// Keep libpq's static dependencies local to this check.
+		{"/bin/sh", "-ec", `grep -Fq 'PHP_CHECK_LIBRARY([pq], [PQencryptPasswordConn],' build/php.m4
+sed -i '/PHP_CHECK_LIBRARY(\[pq\], \[PQencryptPasswordConn\],/{s/PHP_CHECK_LIBRARY/AC_CHECK_LIB/;s/,,/, [:],/;}' build/php.m4`},
 		{"./buildconf", "--force"},
 		append([]string{"env", "PKG_CONFIG=pkg-config --static", "PKG_CONFIG_PATH=" + strings.Join(pc, ":"),
-			"/bin/sh", "-c", `# PHP_CHECK_LIBRARY expands PGSQL_LIBS into LDFLAGS before the test object.
-# Keep the archives at the end of the command as well for configure's static link probes.
-LIBS="$(pkg-config --static --libs libpq)" || exit
-export LIBS
-"$@" || {
+			"/bin/sh", "-c", `"$@" || {
 	status=$?
 	if test -f config.log; then cat config.log >&2; fi
 	exit "$status"
