@@ -35,7 +35,11 @@ func Profile() ([]Recipe, Recipe, []string) {
 		// AC_CHECK_LIB places its fifth argument after the probe object.
 		// Keep libpq's static dependencies local to this check.
 		{"/bin/sh", "-ec", `grep -Fq 'PHP_CHECK_LIBRARY([pq], [PQencryptPasswordConn],' build/php.m4
-sed -i '/PHP_CHECK_LIBRARY(\[pq\], \[PQencryptPasswordConn\],/{s/PHP_CHECK_LIBRARY/AC_CHECK_LIB/;s/,,/, [:],/;}' build/php.m4`},
+sed -i '/PHP_CHECK_LIBRARY(\[pq\], \[PQencryptPasswordConn\],/{s/PHP_CHECK_LIBRARY/AC_CHECK_LIB/;s/,,/, [:],/;}' build/php.m4
+# Keep providers after the static archives that need them. EXTRA_LIBS is
+# also recorded by php-config for the subsequent FrankenPHP link.
+grep -Fxq 'EXTRA_LIBS="$EXTRA_LIBS $DLIBS $LIBS"' configure.ac
+sed -i '/^EXTRA_LIBS="\$EXTRA_LIBS \$DLIBS \$LIBS"$/s/"$/ -lstdc++ -L\/opt\/modernphp\/deps\/zlib\/lib -lz"/' configure.ac`},
 		{"./buildconf", "--force"},
 		append([]string{"env", "PKG_CONFIG=pkg-config --static", "PKG_CONFIG_PATH=" + strings.Join(pc, ":"),
 			"/bin/sh", "-c", `"$@" || {
