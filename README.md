@@ -1,0 +1,59 @@
+# ModernPHP
+
+ModernPHP builds a FrankenPHP executable for Linux amd64 with PHP 8.5.13 ZTS. It can embed a prepared application directory, including dependencies supplied by the caller.
+
+## Build the native example
+
+Use Go 1.25 or newer, a local Docker engine and Docker Buildx. The upstream build downloads dependencies. Use native Linux amd64 for release validation.
+
+```sh
+CGO_ENABLED=0 go build -o modernphp ./cmd/modernphp
+./modernphp doctor
+./modernphp validate
+./modernphp plan --json
+./modernphp build
+tests/integration/smoke.sh
+```
+
+The smoke script also needs Python 3.11 or newer. Each command accepts `--config path/to/modernphp.yaml`. Paths in the YAML file are relative to its directory. The default configuration uses the native backend and the 14-extension P1 profile. `modernphp.upstream.yaml` retains the P0 reference configuration and its `filter`, `session` and `tokenizer` profile. To exercise the native bootstrap with that profile, pass `--backend=native --config modernphp.upstream.yaml`. Set `application.embed: false` for an executable without an embedded application.
+
+Use `application.exclude` for path patterns you want to omit. Patterns follow Go's `filepath.Match` syntax and match paths relative to the source root. ModernPHP skips source-control metadata and rejects symlinks and common credential filenames. Prepare inputs before invoking the build and omit credential material from the application.
+
+## Output
+
+The default bundle is `dist/app/current`. It contains `app`, `manifest.json` and `licenses/`. Tools reading several members should resolve `current` once and use that generation for all reads. On build failure the previous published generation stays available. Old generations are retained.
+
+The executable targets Linux amd64/glibc. Consult the manifest's ELF dependency list and verify the actual runtime image before distribution. The [upstream ADR](docs/adr/0001-upstream-backend.md) describes online inputs and license coverage.
+
+## Roadmap
+
+- **P0** Accepted on the local reference build. Native Linux amd64 benchmark comparisons remain part of P1 validation.
+- **P1** Build PHP ZTS and FrankenPHP through independent native recipes. Add dependency-level artifact caching and verify the 14-extension profile.
+- **P2** Lock and verify resolved build inputs, add offline cache retrieval and enable offline compilation.
+- **P3** Verify the supported platform matrix and publish SBOM, signatures and provenance.
+
+## Verification
+
+- [x] CLI compiles without CGO. Strict configuration, deterministic planning and secret-file rejection pass unit tests.
+- [x] Publication tests cover concurrent writers and a failure after staging a generation.
+- [x] The fixture passed a local amd64-emulated build and clean Debian CLI and HTTP smoke tests.
+- [ ] P1 acceptance verifies the native bundle, embedded PHP and static asset on a native Linux amd64 runner.
+- [ ] Cold, unchanged and one-PHP-file-change benchmarks compare the CLI with direct upstream on the same native runner.
+
+## P1 development
+
+The native recipe and cache tests are available in `internal/native`. Run the real compiler tests on a host with Docker Buildx and network access to the pinned source archives.
+
+```sh
+MODERNPHP_NATIVE_INTEGRATION=1 go test -v -timeout 70m ./internal/native
+```
+
+Native builds use the pinned compiler image for toolchain isolation. Go runs each recipe and links the pinned FrankenPHP sources directly. Use `plan --json` to see recipe dependencies and `build.cache: false` to bypass the compiled-result cache. `MODERNPHP_CACHE_DIR` overrides the default user cache directory.
+
+Run the release acceptance script on Linux x86_64 with a Linux x86_64 Docker daemon.
+
+```sh
+tests/integration/native-amd64.sh ./modernphp
+```
+
+The script builds the 14-extension profile, checks PHP and static HTTP content in clean Debian, verifies a warm cache hit, and changes one PHP file to verify that only final linking runs again. See the [native recipe ADR](docs/adr/0002-native-recipe-order.md) for the build and verification status.

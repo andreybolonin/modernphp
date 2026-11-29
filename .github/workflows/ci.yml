@@ -1,0 +1,27 @@
+name: ModernPHP Linux amd64
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  linux-amd64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+      - run: test "$(uname -m)" = x86_64
+      - run: go vet ./...
+      - run: go test -race ./...
+      - run: CGO_ENABLED=0 go build -o modernphp ./cmd/modernphp
+      - run: |
+          ./modernphp doctor
+          ./modernphp validate
+          ./modernphp plan --json
+          ./modernphp build --config modernphp.upstream.yaml
+          tests/integration/smoke.sh dist/upstream
+      - run: tests/integration/native-amd64.sh ./modernphp

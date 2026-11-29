@@ -1,0 +1,78 @@
+package native
+
+import (
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"testing"
+)
+
+func TestCacheConcurrentWriters(t *testing.T) {
+	nodes, err := Plan([]Recipe{{ID: "lib", Version: "1", Outputs: []string{"lib.a"}}}, Environment{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := &Cache{t.TempDir()}
+	ctx := t.Context()
+	var calls atomic.Int32
+	build := func(_ context.Context, _ Node, _ map[string]string, output string) error {
+		calls.Add(1)
+		return os.WriteFile(filepath.Join(output, "lib.a"), []byte("artifact"), 0644)
+	}
+	var group sync.WaitGroup
+	for i := 0; i < 2; i++ {
+		workspace := t.TempDir()
+		group.Go(func() {
+			if err := Execute(ctx, nodes, 1, cache, workspace, io.Discard, build); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	group.Wait()
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("expected one compiler invocation, got %d", got)
+	}
+}
+
+func TestFailedDependencyBlocksBuild(t *testing.T) {
+	nodes, err := Plan([]Recipe{
+		{ID: "php", Version: "1", Outputs: []string{"libphp.a"}, Dependencies: []string{"lib"}},
+		{ID: "lib", Version: "1", Outputs: []string{"lib.a"}},
+	}, Environment{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := &Cache{t.TempDir()}
+	compileError := errors.New("compiler failed")
+	err = Execute(t.Context(), nodes, 2, cache, t.TempDir(), io.Discard,
+		func(_ context.Context, n Node, _ map[string]string, output string) error {
+			if n.Recipe.ID != "lib" {
+				t.Error("dependent node was executed")
+			}
+			if err := os.WriteFile(filepath.Join(output, "lib.a"), []byte("partial"), 0644); err != nil {
+				return err
+			}
+			return compileError
+		})
+	if !errors.Is(err, compileError) {
+		t.Fatalf("expected compile failure, got %v", err)
+	}
+	failed := nodes[0]
+	if _, err := os.Stat(filepath.Join(cache.Root, "v1", failed.Recipe.ID, failed.Key)); !os.IsNotExist(err) {
+		t.Fatalf("failed build was cached: %v", err)
+	}
+}
+
+func TestPlanRejectsCycle(t *testing.T) {
+	_, err := Plan([]Recipe{
+		{ID: "a", Version: "1", Outputs: []string{"artifact"}, Dependencies: []string{"b"}},
+		{ID: "b", Version: "1", Outputs: []string{"artifact"}, Dependencies: []string{"a"}},
+	}, Environment{})
+	if err == nil {
+		t.Fatal("cycle was accepted")
+	}
+}

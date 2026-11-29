@@ -1,0 +1,17 @@
+schema: 1
+php:
+  version: '8.5.13'
+  zts: true
+target:
+  type: frankenphp
+  os: linux
+  arch: amd64
+  libc: glibc
+extensions: [filter, session, tokenizer]
+application:
+  path: fixtures/php
+  embed: true
+build:
+  backend: upstream
+output:
+  path: dist/upstream

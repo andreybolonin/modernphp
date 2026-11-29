@@ -1,0 +1,169 @@
+package native
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"syscall"
+	"time"
+)
+
+// Cache verifies complete artifacts and restores copies into per-build prefixes.
+type Cache struct{ Root string }
+
+func (cache *Cache) build(ctx context.Context, node Node, dst string, build func(string) error) (string, error) {
+	if cache == nil {
+		return "cache disabled", buildOutput(node, dst, build)
+	}
+	root := filepath.Join(cache.Root, "v1", node.Recipe.ID)
+	if err := os.MkdirAll(root, 0700); err != nil {
+		return "cache error", err
+	}
+	key := filepath.Join(root, node.Key)
+	lock, err := acquire(ctx, key+".lock")
+	if err != nil {
+		return "cache lock", err
+	}
+	defer lock.Close()
+	if info, err := os.Lstat(key); err == nil {
+		if !info.IsDir() {
+			return "cache corrupt", errors.New("artifact entry is not a directory")
+		}
+		record, err := os.ReadFile(filepath.Join(key, "sha256"))
+		if err != nil {
+			return "cache corrupt", err
+		}
+		content := filepath.Join(key, "output")
+		actual, err := treeDigest(content)
+		if err != nil {
+			return "cache corrupt", err
+		}
+		if actual != string(record) {
+			return "cache corrupt", errors.New("artifact digest mismatch")
+		}
+		if err := checkOutputs(node, content); err != nil {
+			return "cache corrupt", err
+		}
+		return "cache hit", os.CopyFS(dst, os.DirFS(content))
+	} else if !os.IsNotExist(err) {
+		return "cache error", err
+	}
+
+	if err := buildOutput(node, dst, build); err != nil {
+		return "cache miss", err
+	}
+	if err := ctx.Err(); err != nil {
+		return "cache miss", err
+	}
+	tmp, err := os.MkdirTemp(root, ".partial-")
+	if err != nil {
+		return "cache miss", err
+	}
+	defer os.RemoveAll(tmp)
+	content := filepath.Join(tmp, "output")
+	if err := os.CopyFS(content, os.DirFS(dst)); err != nil {
+		return "cache miss", err
+	}
+	checksum, err := treeDigest(content)
+	if err != nil {
+		return "cache miss", err
+	}
+	if err := os.WriteFile(filepath.Join(tmp, "sha256"), []byte(checksum), 0600); err != nil {
+		return "cache miss", err
+	}
+	return "cache miss", os.Rename(tmp, key)
+}
+
+func buildOutput(node Node, dst string, build func(string) error) error {
+	if err := os.Mkdir(dst, 0755); err != nil {
+		return err
+	}
+	if err := build(dst); err != nil {
+		return err
+	}
+	return checkOutputs(node, dst)
+}
+
+func checkOutputs(node Node, dir string) error {
+	for _, output := range node.Recipe.Outputs {
+		if !fs.ValidPath(output) || output == "." {
+			return fmt.Errorf("invalid output %q", output)
+		}
+		info, err := os.Lstat(filepath.Join(dir, output))
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() || info.Size() == 0 {
+			return fmt.Errorf("expected nonempty regular output %s", output)
+		}
+	}
+	return nil
+}
+
+func treeDigest(dir string) (string, error) {
+	hash := sha256.New()
+	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(dir, path)
+		if err != nil {
+			return err
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if info.IsDir() {
+			fmt.Fprintf(hash, "dir:%q\n", rel)
+			return nil
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("unsupported cache entry %s", rel)
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		content := sha256.New()
+		if _, err := io.Copy(content, f); err != nil {
+			return err
+		}
+		fmt.Fprintf(hash, "file:%q:%o:%x\n", rel, info.Mode().Perm(), content.Sum(nil))
+		return nil
+	})
+	return fmt.Sprintf("%x", hash.Sum(nil)), err
+}
+
+func acquire(ctx context.Context, path string) (*os.File, error) {
+	lock, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
+	if err != nil {
+		return nil, err
+	}
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if err := ctx.Err(); err != nil {
+			lock.Close()
+			return nil, err
+		}
+		err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil {
+			return lock, nil
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) {
+			lock.Close()
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+		case <-ticker.C:
+		}
+	}
+}
