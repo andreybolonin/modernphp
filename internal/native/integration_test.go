@@ -43,7 +43,7 @@ func testRecipeDocker(t *testing.T, recipes ...Recipe) {
 			t.Fatal(err)
 		}
 	}
-	run("cold", ContainerBuilder(filepath.Join(root, "source-cache"), os.Stderr))
+	run("cold", ContainerBuilder(filepath.Join(root, "source-cache"), false, os.Stderr))
 	run("warm", func(context.Context, Node, map[string]string, string) error {
 		t.Error("warm cache hit invoked the native compiler")
 		return nil
@@ -115,7 +115,7 @@ func TestFrankenPHPBootstrapDocker(t *testing.T) {
 	sources := t.TempDir()
 	cache := &Cache{t.TempDir()}
 	workspace := t.TempDir()
-	lib, link := ContainerBuilder(sources, os.Stderr), LinkBuilder(app, php.ID, true, os.Stderr)
+	lib, link := ContainerBuilder(sources, false, os.Stderr), LinkBuilder(app, php.ID, true, os.Stderr)
 	if err := Execute(t.Context(), nodes, 1, cache, workspace, os.Stderr,
 		func(ctx context.Context, node Node, deps map[string]string, output string) error {
 			if node.Recipe.ID == "frankenphp" {

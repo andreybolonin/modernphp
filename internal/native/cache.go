@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -18,7 +19,11 @@ type Cache struct{ Root string }
 
 func (cache *Cache) build(ctx context.Context, node Node, dst string, build func(string) error) (string, error) {
 	if cache == nil {
-		return "cache disabled", buildOutput(node, dst, build)
+		if err := buildOutput(node, dst, build); err != nil {
+			return "cache disabled", err
+		}
+		_, err := treeDigest(dst)
+		return "cache disabled", err
 	}
 	root := filepath.Join(cache.Root, "v1", node.Recipe.ID)
 	if err := os.MkdirAll(root, 0700); err != nil {
@@ -66,6 +71,9 @@ func (cache *Cache) build(ctx context.Context, node Node, dst string, build func
 	}
 	defer os.RemoveAll(tmp)
 	content := filepath.Join(tmp, "output")
+	if _, err := treeDigest(dst); err != nil {
+		return "cache miss", err
+	}
 	if err := os.CopyFS(content, os.DirFS(dst)); err != nil {
 		return "cache miss", err
 	}
@@ -106,8 +114,12 @@ func checkOutputs(node Node, dir string) error {
 }
 
 func treeDigest(dir string) (string, error) {
+	root, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", err
+	}
 	hash := sha256.New()
-	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+	err = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -121,6 +133,25 @@ func treeDigest(dir string) (string, error) {
 		}
 		if info.IsDir() {
 			fmt.Fprintf(hash, "dir:%q\n", rel)
+			return nil
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			target, err := os.Readlink(path)
+			if err != nil {
+				return err
+			}
+			resolved, err := filepath.EvalSymlinks(path)
+			if err != nil {
+				return err
+			}
+			relative, err := filepath.Rel(root, resolved)
+			if err != nil {
+				return err
+			}
+			if filepath.IsAbs(target) || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+				return fmt.Errorf("cache link %s escapes its prefix", rel)
+			}
+			fmt.Fprintf(hash, "link:%q:%q\n", rel, target)
 			return nil
 		}
 		if !info.Mode().IsRegular() {

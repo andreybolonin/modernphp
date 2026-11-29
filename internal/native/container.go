@@ -16,7 +16,7 @@ import (
 )
 
 // ContainerBuilder runs recipe commands directly in a pinned toolchain.
-func ContainerBuilder(sources string, log io.Writer) Builder {
+func ContainerBuilder(sources string, useDockerCache bool, log io.Writer) Builder {
 	return func(ctx context.Context, node Node, deps map[string]string, output string) error {
 		ctx, cancel := context.WithTimeout(ctx, time.Hour)
 		defer cancel()
@@ -64,8 +64,12 @@ func ContainerBuilder(sources string, log io.Writer) Builder {
 		if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte(recipe.String()), 0600); err != nil {
 			return err
 		}
-		cmd := exec.CommandContext(ctx, "docker", "buildx", "build", "--platform", platform,
-			"--network", "none", "--no-cache", "--progress", "plain", "--output", "type=local,dest="+output, dir)
+		args := []string{"buildx", "build", "--platform", platform, "--network", "none",
+			"--progress", "plain", "--output", "type=local,dest=" + output}
+		if !useDockerCache {
+			args = append(args, "--no-cache")
+		}
+		cmd := exec.CommandContext(ctx, "docker", append(args, dir)...)
 		stepLog, err := os.OpenFile(output+".log", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 		if err != nil {
 			return err

@@ -66,7 +66,7 @@ func buildNative(ctx context.Context, plan Plan, dir, appDigest, output string, 
 		app = filepath.Join(dir, "app")
 	}
 	writer := &synchronizedWriter{log: log}
-	compile := native.ContainerBuilder(filepath.Join(root, "sources"), writer)
+	compile := native.ContainerBuilder(filepath.Join(root, "sources"), plan.Cache, writer)
 	link := native.LinkBuilder(app, phpID, plan.Cache, writer)
 	err = native.Execute(ctx, nodes, 2, cache, workspace, writer,
 		func(ctx context.Context, node native.Node, deps map[string]string, output string) error {

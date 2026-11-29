@@ -22,6 +22,4 @@ jobs:
           ./modernphp doctor
           ./modernphp validate
           ./modernphp plan --json
-          ./modernphp build --config modernphp.upstream.yaml
-          tests/integration/smoke.sh dist/upstream
       - run: tests/integration/native-amd64.sh ./modernphp

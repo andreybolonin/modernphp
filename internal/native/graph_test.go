@@ -76,3 +76,30 @@ func TestPlanRejectsCycle(t *testing.T) {
 		t.Fatal("cycle was accepted")
 	}
 }
+
+func TestCacheRestoresContainedLinks(t *testing.T) {
+	nodes, err := Plan([]Recipe{{ID: "lib", Version: "1", Outputs: []string{"versioned"}}}, Environment{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := &Cache{t.TempDir()}
+	builder := func(_ context.Context, _ Node, _ map[string]string, output string) error {
+		if err := os.WriteFile(filepath.Join(output, "versioned"), []byte("contents"), 0644); err != nil {
+			return err
+		}
+		return os.Symlink("versioned", filepath.Join(output, "current"))
+	}
+	if err := Execute(t.Context(), nodes, 1, cache, t.TempDir(), io.Discard, builder); err != nil {
+		t.Fatal(err)
+	}
+	restored := t.TempDir()
+	if err := Execute(t.Context(), nodes, 1, cache, restored, io.Discard, func(context.Context, Node, map[string]string, string) error {
+		return errors.New("unexpected cache miss")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	target, err := os.Readlink(filepath.Join(restored, nodes[0].Key, "current"))
+	if err != nil || target != "versioned" {
+		t.Fatalf("relative link was not restored: %q, %v", target, err)
+	}
+}
