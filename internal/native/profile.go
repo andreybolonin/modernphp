@@ -121,7 +121,7 @@ func libpq() Recipe {
 		{"install", "-m", "644", "src/common/libpgcommon.a", "src/port/libpgport.a", r.InstallPath + "/lib/"},
 		{"install", "-d", r.InstallPath + "/include"},
 		{"install", "-m", "644", "src/interfaces/libpq/libpq-fe.h", "src/interfaces/libpq/libpq-events.h",
-			"src/include/postgres_ext.h", "src/include/pg_config_ext.h", r.InstallPath + "/include/"},
+			"src/include/postgres_ext.h", r.InstallPath + "/include/"},
 	}
 	return r.withLicense("COPYRIGHT")
 }
