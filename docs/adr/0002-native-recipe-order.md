@@ -21,7 +21,19 @@ The final-link node will add the staged application digest to its key. Upstream 
 
 The zlib 1.4 recipe and the zlib → libzip 1.12.1 graph completed with the pinned linux/amd64 toolchain under emulation. CMake selected the installed zlib archive from its dependency prefix. Both nodes restored verified output on the repeat with no builder callback, in 16 ms and 11 ms respectively. The initial libzip recipe enables zlib and leaves optional compression and crypto providers disabled until they are represented as explicit inputs.
 
-The PHP bootstrap also completed on the emulated amd64 toolchain. It built and installed PHP 8.5.13 ZTS, static `libphp.a`, the CLI, headers and `php-config`. Its CLI probe verified filter, session and tokenizer. The cold recipe took 17m48s. The verified repeat restored 115.76 MB of build outputs in 308 ms without calling the compiler. These are development measurements, with native amd64 acceptance still pending.
+The PHP bootstrap also completed on the emulated amd64 toolchain. It built and installed PHP 8.5.13 ZTS, static `libphp.a`, the CLI, headers and `php-config`. Its CLI probe verified filter, session and tokenizer. The cold recipe took 17m48s. The verified repeat restored 115.76 MB of build outputs in 308 ms without calling the compiler. These are development measurements under emulation.
+
+## Native Linux amd64 verification
+
+[GitHub Actions run 46290402353](https://github.com/andreybolonin/modernphp/actions/runs/46290402353) passed at commit `920e4f7`. The independent backend built FrankenPHP with static PHP 8.5.13 ZTS and all 14 requested extensions. Clean Debian passed the embedded PHP CLI and HTTP smoke tests.
+
+| Scenario | Wall time | Verified behavior |
+|---|---:|---|
+| Cold build | 748.33 s | Native PHP and FrankenPHP compiled |
+| Unchanged build | 5.88 s | All nodes restored from cache |
+| One PHP file edited | 120.38 s | Only FrankenPHP relinked. Updated PHP and static asset passed smoke tests |
+
+These timings are for the native backend. A like-for-like comparison with upstream remains open.
 
 ## Sources
 

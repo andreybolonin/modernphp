@@ -1,10 +1,14 @@
 # ModernPHP
 
-ModernPHP builds a FrankenPHP executable for Linux amd64 with PHP 8.5.13 ZTS. It can embed a prepared application directory, including dependencies supplied by the caller.
+**ModernPHP is a native PHP build system written in Go.**
 
-## Build the native example
+Build standalone PHP applications with FrankenPHP, parallel dependency compilation, and granular content-addressable artifact caching. No StaticPHP required.
 
-Use Go 1.25 or newer, a local Docker engine and Docker Buildx. The upstream build downloads dependencies. Use native Linux amd64 for release validation.
+The v0.2.0-alpha profile targets Linux amd64 with glibc and ships with PHP 8.5.13 ZTS and 14 extensions. ModernPHP can embed a prepared application directory and its supplied dependencies. The build needs network access to fetch pinned sources and Go modules. The resulting executable runs without a separate PHP installation on a compatible Linux system.
+
+## Quick start
+
+Use Go 1.25 or newer, a local Docker engine and Docker Buildx. Use a Linux amd64 Docker runner for native release validation.
 
 ```sh
 CGO_ENABLED=0 go build -o modernphp ./cmd/modernphp
@@ -37,10 +41,10 @@ The executable targets Linux amd64/glibc. Consult the manifest's ELF dependency 
 - [x] CLI compiles without CGO. Strict configuration, deterministic planning and secret-file rejection pass unit tests.
 - [x] Publication tests cover concurrent writers and a failure after staging a generation.
 - [x] The fixture passed a local amd64-emulated build and clean Debian CLI and HTTP smoke tests.
-- [ ] P1 acceptance verifies the native bundle, embedded PHP and static asset on a native Linux amd64 runner.
+- [x] P1 native Linux amd64 verified all 14 extensions, the embedded PHP and static asset, and cache reuse.
 - [ ] Cold, unchanged and one-PHP-file-change benchmarks compare the CLI with direct upstream on the same native runner.
 
-## P1 development
+## Development and release checks
 
 The native recipe and cache tests are available in `internal/native`. Run the real compiler tests on a host with Docker Buildx and network access to the pinned source archives.
 
@@ -57,3 +61,7 @@ tests/integration/native-amd64.sh ./modernphp
 ```
 
 The script builds the 14-extension profile, checks PHP and static HTTP content in clean Debian, verifies a warm cache hit, and changes one PHP file to verify that only final linking runs again. See the [native recipe ADR](docs/adr/0002-native-recipe-order.md) for the build and verification status.
+
+## License
+
+ModernPHP is licensed under the [MIT License](LICENSE). Bundled third-party components retain their own licenses.
