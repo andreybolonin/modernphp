@@ -16,17 +16,23 @@ import (
 	"time"
 )
 
+type InputFile struct {
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256"`
+}
+
 type Recipe struct {
-	ID           string     `json:"id"`
-	Version      string     `json:"version"`
-	Source       string     `json:"source"`
-	SourceSHA256 string     `json:"source_sha256"`
-	License      string     `json:"license"`
-	Dependencies []string   `json:"dependencies,omitempty"`
-	Outputs      []string   `json:"outputs"`
-	Commands     [][]string `json:"commands"`
-	InstallPath  string     `json:"install_path,omitempty"`
-	Revision     int        `json:"revision"`
+	Files        []InputFile `json:"files,omitempty"`
+	ID           string      `json:"id"`
+	Version      string      `json:"version"`
+	Source       string      `json:"source"`
+	SourceSHA256 string      `json:"source_sha256"`
+	License      string      `json:"license"`
+	Dependencies []string    `json:"dependencies,omitempty"`
+	Outputs      []string    `json:"outputs"`
+	Commands     [][]string  `json:"commands"`
+	InstallPath  string      `json:"install_path,omitempty"`
+	Revision     int         `json:"revision"`
 }
 
 type Node struct {

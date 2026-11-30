@@ -17,17 +17,20 @@ import (
 const linkRecipe = `FROM %s AS build
 WORKDIR /go/src/app
 COPY embed/ ./
+COPY module-checksums /tmp/modernphp-module-checksums
 COPY deps/ /opt/modernphp/deps/
-RUN test "$(git rev-parse HEAD)" = "%s" && mkdir -p /out/licenses && cp LICENSE /out/licenses/FrankenPHP.txt
+RUN test "$(git rev-parse HEAD)" = "%s" && sha256sum -c /tmp/modernphp-module-checksums && mkdir -p /out/licenses && cp LICENSE /out/licenses/FrankenPHP.txt
 RUN set -eu; \
   ln -s /opt/modernphp/deps/%s /opt/modernphp/php; \
-  export PATH="/opt/spc-pkgroot/go-xcaddy/bin:$PATH" GOTOOLCHAIN=local CGO_ENABLED=1; \
+  export PATH="/opt/spc-pkgroot/go-xcaddy/bin:$PATH" GOTOOLCHAIN=local GOWORK=off CGO_ENABLED=1; \
   export CGO_CFLAGS="$(/opt/modernphp/php/bin/php-config --includes) -DFRANKENPHP_VERSION=1.14.0"; \
   cpp_archive="$(g++ -print-file-name=libstdc++.a)"; \
   php_libs="$(/opt/modernphp/php/bin/php-config --libs | sed "s@-lstdc++\$@$cpp_archive@; s@-lstdc++ @$cpp_archive @g")"; \
   export CGO_LDFLAGS="-L/opt/modernphp/php/lib -lphp $(/opt/modernphp/php/bin/php-config --ldflags) $php_libs -lpthread"; \
   cd caddy; \
   go build -mod=readonly -trimpath -buildmode=pie -tags=nobrotli,nowatcher,nomercure -ldflags="-linkmode=external -extldflags=-static-libgcc" -o /out/app ./frankenphp; \
+  go mod verify; \
+  (cd .. && sha256sum -c /tmp/modernphp-module-checksums); \
   go version -m /out/app >/out/licenses/build-info.txt; \
   for dep in /opt/modernphp/deps/*; do if test -d "$dep/licenses"; then cp -r "$dep/licenses" "/out/licenses/$(basename "$dep")"; fi; done
 FROM scratch
@@ -38,7 +41,13 @@ func FrankenPHP(revision, appDigest, phpID string, libraries []string) Recipe {
 	return Recipe{
 		ID: "frankenphp", Version: revision, License: "MIT",
 		SourceSHA256: appDigest, Dependencies: append([]string{phpID}, libraries...),
-		Revision: 2, Outputs: []string{"app", "licenses/FrankenPHP.txt", "licenses/build-info.txt"},
+		Files: []InputFile{
+			{"go.mod", "7c177a2ebb4e67622508774c6fe31a9c61f1750d221c673305eabfa6e01d32dd"},
+			{"go.sum", "b31a29ae1684878fca2306bd61ed531e7ead74235acad931c3653ccfb0207f6c"},
+			{"caddy/go.mod", "d4242937ec3f2afcc26f331f46398ca2df6886db07bb5c3eaccd269f261d24a5"},
+			{"caddy/go.sum", "c86fe7566f9d2aaf164f1bb51bda27c768ce7f56f37c9004f1119cb4455d2094"},
+		},
+		Revision: 3, Outputs: []string{"app", "licenses/FrankenPHP.txt", "licenses/build-info.txt"},
 		Commands: [][]string{{linkRecipe}},
 	}
 }
@@ -58,6 +67,13 @@ func LinkBuilder(app, phpID string, cacheGo bool, log io.Writer) Builder {
 			}
 		}
 		if err := writeEmbedding(filepath.Join(dir, "embed"), app); err != nil {
+			return err
+		}
+		var checksums strings.Builder
+		for _, file := range node.Recipe.Files {
+			fmt.Fprintf(&checksums, "%s  %s\n", file.SHA256, file.Path)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "module-checksums"), []byte(checksums.String()), 0600); err != nil {
 			return err
 		}
 		recipe := fmt.Sprintf(linkRecipe, node.Environment.Toolchain, node.Recipe.Version, phpID)

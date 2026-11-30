@@ -23,7 +23,7 @@ func main() {
 }
 
 func run(ctx context.Context, args []string) error {
-	const usage = "usage: modernphp {doctor|validate|plan|build} [--config modernphp.yaml]"
+	const usage = "usage: modernphp {doctor|validate|plan|lock|build} [--config modernphp.yaml]"
 	if len(args) == 0 {
 		return errors.New(usage)
 	}
@@ -31,7 +31,7 @@ func run(ctx context.Context, args []string) error {
 	case "--help", "-h":
 		fmt.Println(usage)
 		return nil
-	case "doctor", "validate", "plan", "build":
+	case "doctor", "validate", "plan", "lock", "build":
 	default:
 		return fmt.Errorf("unknown command %q; %s", args[0], usage)
 	}
@@ -39,7 +39,11 @@ func run(ctx context.Context, args []string) error {
 	config := flags.String("config", "modernphp.yaml", "path to build configuration")
 	var jsonPlan *bool
 	backend := ""
-	if args[0] == "build" || args[0] == "plan" {
+	locked := false
+	if args[0] == "build" {
+		flags.BoolVar(&locked, "locked", false, "require an unchanged lockfile before building")
+	}
+	if args[0] == "build" || args[0] == "plan" || args[0] == "lock" {
 		flags.StringVar(&backend, "backend", "", "override the configured backend")
 	}
 	if args[0] == "plan" {
@@ -79,7 +83,18 @@ func run(ctx context.Context, args []string) error {
 			return build.WriteJSON(os.Stdout, plan)
 		}
 		fmt.Printf("%s %s/%s/%s PHP %s -> %s\n", plan.Target.Type, plan.Target.OS, plan.Target.Arch, plan.Target.Libc, plan.PHP, plan.Output)
+	case "lock":
+		path, err := build.WriteLock(*config, plan)
+		if err != nil {
+			return err
+		}
+		fmt.Println(path)
 	case "build":
+		if locked {
+			if err := build.CheckLock(*config, plan); err != nil {
+				return err
+			}
+		}
 		if err := build.Build(ctx, plan, os.Stderr); err != nil {
 			return err
 		}

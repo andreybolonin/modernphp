@@ -23,6 +23,17 @@ The smoke script also needs Python 3.11 or newer. Each command accepts `--config
 
 Use `application.exclude` for path patterns you want to omit. Patterns follow Go's `filepath.Match` syntax and match paths relative to the source root. ModernPHP skips source-control metadata and rejects symlinks and common credential filenames. Prepare inputs before invoking the build and omit credential material from the application.
 
+## Lock native build inputs
+
+```sh
+./modernphp lock
+./modernphp build --locked
+```
+
+The `lock` command writes `modernphp.lock` next to the selected configuration. It records the resolved native recipe graph, source and module checksums, PHP and extension profile, and compiler and verification image digests. The current registry already supplies exact pins, so creating the lockfile needs neither Docker nor a registry lookup. Commit the lockfile with the configuration.
+
+A locked build rejects drift before compilation and leaves the lockfile intact. Edit application files and change the output path or cache setting without refreshing the lock. Run `modernphp lock` explicitly when changing the build profile or upgrading the recipe registry. Locked builds can fetch missing pinned inputs online.
+
 ## Output
 
 The default bundle is `dist/app/current`. It contains `app`, `manifest.json` and `licenses/`. Tools reading several members should resolve `current` once and use that generation for all reads. On build failure the previous published generation stays available. Old generations are retained.

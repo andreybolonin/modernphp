@@ -16,9 +16,14 @@ mkdir -p "$root/fixtures"
 cp -R fixtures/php "$root/fixtures/php"
 export MODERNPHP_CACHE_DIR="$root/cache"
 
+"$cli" lock --config "$root/modernphp.yaml"
+cp "$root/modernphp.lock" "$root/original.lock"
+"$cli" lock --config "$root/modernphp.yaml"
+cmp "$root/modernphp.lock" "$root/original.lock"
+
 build() {
   log="$root/$1.log"
-  if ! /usr/bin/time -p "$cli" build --backend=native --config "$root/modernphp.yaml" >"$log" 2>&1; then
+  if ! /usr/bin/time -p "$cli" build --locked --backend=native --config "$root/modernphp.yaml" >"$log" 2>&1; then
     cat "$log"
     exit 1
   fi
@@ -40,3 +45,4 @@ grep -q '^\[frankenphp\] cache miss' "$root/edited.log"
 grep -q '^\[php-profile\] cache hit' "$root/edited.log"
 test "$(grep -c 'cache miss' "$root/edited.log")" = 1
 MODERNPHP_EXPECTED_PHP=modernphp-updated tests/integration/smoke.sh "$root/dist/app"
+cmp "$root/modernphp.lock" "$root/original.lock"

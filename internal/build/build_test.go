@@ -1,7 +1,9 @@
 package build
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -149,5 +151,51 @@ func TestNativeApplicationChangesOnlyLinkKey(t *testing.T) {
 		if (node.Key != second[i].Key) != (node.Recipe.ID == "frankenphp") {
 			t.Fatalf("unexpected application cache invalidation for %s", node.Recipe.ID)
 		}
+	}
+}
+
+func TestLockTracksBuildInputs(t *testing.T) {
+	root := t.TempDir()
+	app := filepath.Join(root, "app")
+	if err := os.Mkdir(app, 0755); err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(root, "modernphp.yaml")
+	writeFile(t, config, "application: {path: app}\n")
+	plan, err := Load(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckLock(config, plan); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing lock should be rejected, got %v", err)
+	}
+	path, err := WriteLock(config, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(app, "index.php"), "<?php echo 'updated';")
+	plan.Cache = false
+	plan.Output = filepath.Join(root, "different-output")
+	if err := CheckLock(config, plan); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := WriteLock(config, plan); err != nil {
+		t.Fatal(err)
+	}
+	second, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(first, second) {
+		t.Fatalf("lockfile changed for app-only inputs: %v", err)
+	}
+	plan.Embed = false
+	if err := CheckLock(config, plan); err == nil || !strings.Contains(err.Error(), "drift in embed") {
+		t.Fatalf("expected embedding drift, got %v", err)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(first, got) {
+		t.Fatalf("drift check rewrote the lockfile: %v", err)
 	}
 }
