@@ -29,6 +29,45 @@ docker run --rm -i --platform linux/amd64 --network none --user 65534:65534   -e
     /modernphp php-cli /tmp/check.php
   ' <<'PHP'
 <?php
+if (extension_loaded('redis')) {
+    $redis = new Redis();
+    if ($redis->isConnected()) {
+        throw new RuntimeException('Unexpected Redis connection');
+    }
+}
+if (extension_loaded('calendar') && cal_days_in_month(CAL_GREGORIAN, 2, 2024) !== 29) {
+    throw new RuntimeException('Calendar leap-year check failed');
+}
+if (extension_loaded('deepclone')) {
+    $value = ['calendar' => [2024, 2, 29]];
+    if (deepclone_from_array(deepclone_to_array($value)) !== $value) {
+        throw new RuntimeException('DeepClone round-trip failed');
+    }
+}
+if (extension_loaded('mysqli') && !str_contains(mysqli_get_client_info(), 'mysqlnd')) {
+    throw new RuntimeException('MySQLi did not use mysqlnd');
+}
+if (extension_loaded('pdo_mysql') && !in_array('mysql', PDO::getAvailableDrivers(), true)) {
+    throw new RuntimeException('PDO MySQL driver did not register');
+}
+if (extension_loaded('gd') && extension_loaded('imagick')) {
+    $canvas = imagecreatetruecolor(2, 3);
+    foreach (['PNG' => 'imagepng', 'JPEG' => 'imagejpeg'] as $format => $encode) {
+        ob_start();
+        $ok = $encode($canvas);
+        $bytes = ob_get_clean();
+        if (!$ok || $bytes === '') {
+            throw new RuntimeException("GD cannot encode $format");
+        }
+        $decoded = new Imagick();
+        $decoded->readImageBlob($bytes);
+        if ($decoded->getImageFormat() !== $format ||
+            $decoded->getImageWidth() !== 2 || $decoded->getImageHeight() !== 3) {
+            throw new RuntimeException("Imagick could not read the $format image produced by GD");
+        }
+    }
+}
+
 $deadline = microtime(true) + 30;
 $context = stream_context_create(['http' => ['timeout' => 1]]);
 do {

@@ -49,7 +49,10 @@ extensions: [pdo_pgsql, redis, bcmath, zip]
 
 On PHP 8.5.13, omit the field for the default 14-extension profile or set `extensions: []` for the core PHP build. ModernPHP enables required dependencies such as PDO for `pdo_pgsql` and libxml for `dom` and `xml`. PHP core modules, including OPcache in PHP 8.5, may still be present. The manifest lists the requested and loaded extensions.
 
-The catalog accepts `bcmath`, `calendar`, `ctype`, `curl`, `dom`, `exif`, `fileinfo`, `filter`, `ftp`, `iconv`, `intl`, `mbstring`, `opcache`, `openssl`, `pcntl`, `pdo`, `pdo_pgsql`, `posix`, `redis`, `session`, `shmop`, `sockets`, `sodium`, `sysvmsg`, `sysvsem`, `sysvshm`, `tokenizer`, `xml`, and `zip`. Unknown names fail during planning. Refresh the lockfile after changing the list.
+The catalog accepts `bcmath`, `calendar`, `ctype`, `curl`, `deepclone`, `dom`, `exif`, `fileinfo`, `filter`, `ftp`, `gd`, `iconv`, `imagick`, `intl`, `mbstring`, `mysqli`, `opcache`, `openssl`, `pcntl`, `pdo`, `pdo_mysql`, `pdo_pgsql`, `posix`, `redis`, `session`, `shmop`, `sockets`, `sodium`, `sysvmsg`, `sysvsem`, `sysvshm`, `tokenizer`, `xml`, and `zip`. Unknown names fail during planning. Refresh the lockfile after changing the list.
+
+For MySQL, select `mysqli`, `pdo_mysql`, or both. These use the bundled mysqlnd driver with TLS support. For image processing, `gd` uses bundled libgd with PNG and JPEG support. `imagick` uses a static ImageMagick build with PNG and JPEG delegates. These additions target PHP 8.5.13 and are pending a native CI run.
+
 
 ## Lock native build inputs
 

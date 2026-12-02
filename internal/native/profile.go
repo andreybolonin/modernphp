@@ -21,6 +21,11 @@ var extensionRecipes = []extensionRecipe{
 	{"intl", "--enable-intl", "icu"},
 	{"pdo", "--enable-pdo", ""},
 	{"pdo_pgsql", "--with-pdo-pgsql", "libpq"},
+	{"mysqli", "--with-mysqli=mysqlnd", ""},
+	{"pdo_mysql", "--with-pdo-mysql=mysqlnd", ""},
+	{"gd", "--enable-gd", "libpng"},
+	{"imagick", "--with-imagick=" + dependencyRoot + "imagemagick", "imagick-source"},
+	{"deepclone", "--enable-deepclone", "deepclone-source"},
 	{"redis", "--enable-redis", "redis-source"},
 	{"zip", "--with-zip", "libzip"},
 	{"sodium", "--with-sodium", "libsodium"},
@@ -59,11 +64,11 @@ func Profile(release PHPRelease, extensions []string) ([]Recipe, Recipe, []strin
 	}
 
 	// PDO_PGSQL requires PDO. DOM and XML both enable PHP's libxml module.
-	if selections["pdo_pgsql"] {
+	if selections["pdo_pgsql"] || selections["pdo_mysql"] {
 		selections["pdo"] = true
 	}
 	registry := make(map[string]Recipe)
-	for _, recipe := range []Recipe{Zlib(), Libzip(), openssl(), curl(), icu(), libpq(), libxml2(), oniguruma(), sodium(), redisSource()} {
+	for _, recipe := range []Recipe{Zlib(), Libzip(), openssl(), curl(), icu(), libpq(), libxml2(), oniguruma(), sodium(), redisSource(), png(), jpeg(), imageMagick(), imagickSource(), deepcloneSource()} {
 		registry[recipe.ID] = recipe
 	}
 	required := make(map[string]bool)
@@ -92,6 +97,18 @@ func Profile(release PHPRelease, extensions []string) ([]Recipe, Recipe, []strin
 			require(ext.library)
 		}
 	}
+	if selections["mysqli"] || selections["pdo_mysql"] {
+		cfg = append(cfg, "--enable-mysqlnd", "--with-mysqlnd-ssl")
+		require("openssl")
+		require("zlib")
+	}
+	if selections["gd"] {
+		cfg = append(cfg, "--with-jpeg")
+		require("libjpeg")
+	}
+	if selections["imagick"] {
+		require("imagemagick")
+	}
 	if required["libxml2"] {
 		cfg = append(cfg, "--with-libxml")
 	}
@@ -108,7 +125,7 @@ func Profile(release PHPRelease, extensions []string) ([]Recipe, Recipe, []strin
 	var libraries, pc, tail []string
 	for _, id := range ids {
 		recipes = append(recipes, registry[id])
-		if id != "redis-source" {
+		if !strings.HasSuffix(id, "-source") {
 			libraries = append(libraries, id)
 			pc = append(pc, dependencyRoot+id+"/lib/pkgconfig")
 		}
@@ -117,13 +134,21 @@ func Profile(release PHPRelease, extensions []string) ([]Recipe, Recipe, []strin
 	if required["icu"] {
 		tail = append(tail, "-lstdc++")
 	}
-	if selections["zip"] {
+	if selections["imagick"] {
+		tail = append(tail, "-L"+dependencyRoot+"imagemagick/lib", "-lMagickWand-7.Q16", "-lMagickCore-7.Q16", "-pthread", "-ldl", "-lm")
+	}
+	if selections["gd"] || selections["imagick"] {
+		tail = append(tail, "-L"+dependencyRoot+"libpng/lib", "-lpng16", "-L"+dependencyRoot+"libjpeg/lib", "-ljpeg")
+	}
+	if required["zlib"] {
 		tail = append(tail, "-L"+dependencyRoot+"zlib/lib", "-lz")
 	}
 
 	var commands [][]string
-	if selections["redis"] {
-		commands = append(commands, []string{"cp", "-r", dependencyRoot + "redis-source", "ext/redis"})
+	for _, extension := range []string{"redis", "imagick", "deepclone"} {
+		if selections[extension] {
+			commands = append(commands, []string{"cp", "-r", dependencyRoot + extension + "-source", "ext/" + extension})
+		}
 	}
 	if selections["pdo_pgsql"] {
 		// AC_CHECK_LIB places the additional archives after the probe object.
@@ -135,22 +160,33 @@ sed -i '/PHP_CHECK_LIBRARY(\[pq\], \[PQencryptPasswordConn\],/{s/PHP_CHECK_LIBRA
 		commands = append(commands, []string{"/bin/sh", "-ec", `grep -Fxq 'EXTRA_LIBS="$EXTRA_LIBS $DLIBS $LIBS"' configure.ac
 sed -i '/^EXTRA_LIBS="\$EXTRA_LIBS \$DLIBS \$LIBS"$/s|"$| '"$1"'"|' configure.ac`, "link-providers", strings.Join(tail, " ")})
 	}
+	configureEnv := []string{"env", "PKG_CONFIG=pkg-config --static", "PKG_CONFIG_PATH=" + strings.Join(pc, ":")}
+	if selections["imagick"] {
+		configureEnv = append(configureEnv, "ac_cv_func_omp_pause_resource_all=no")
+	}
 	commands = append(commands, []string{"./buildconf", "--force"},
-		append([]string{"env", "PKG_CONFIG=pkg-config --static", "PKG_CONFIG_PATH=" + strings.Join(pc, ":"),
+		append(append(configureEnv,
 			"/bin/sh", "-c", `"$@" || {
 	status=$?
 	if test -f config.log; then cat config.log >&2; fi
 	exit "$status"
 }
-`, "configure-php"}, cfg...))
+`, "configure-php"), cfg...))
 	php.Commands = append(commands, php.Commands[1:len(php.Commands)-1]...)
 	if release.zendLicense {
 		php.Outputs = append(php.Outputs, "licenses/Zend.txt")
 		php.Commands = append(php.Commands, []string{"cp", "Zend/LICENSE", php.InstallPath + "/licenses/Zend.txt"})
 	}
-	if selections["redis"] {
-		php.Outputs = append(php.Outputs, "licenses/Redis.txt")
-		php.Commands = append(php.Commands, []string{"cp", "ext/redis/LICENSE", php.InstallPath + "/licenses/Redis.txt"})
+	for _, extension := range []struct{ name, license string }{
+		{"imagick", "Imagick.txt"},
+		{"redis", "Redis.txt"},
+		{"deepclone", "DeepClone.txt"},
+	} {
+		if selections[extension.name] {
+			output := "licenses/" + extension.license
+			php.Outputs = append(php.Outputs, output)
+			php.Commands = append(php.Commands, []string{"cp", "ext/" + extension.name + "/LICENSE", php.InstallPath + "/" + output})
+		}
 	}
 	probe := []string{php.InstallPath + "/bin/php", "-n", "-r",
 		`if (PHP_VERSION !== $argv[1] || !PHP_ZTS) exit(1);
@@ -285,5 +321,13 @@ func redisSource() Recipe {
 		"cb8f81df1a275599e4f8ddcfec7e1f65ed1953e6f5673649149fd680ebff4cad", "PHP-3.01")
 	r.InstallPath = "/src"
 	r.Outputs = []string{"config.m4", "redis.c", "LICENSE"}
+	return r
+}
+
+func deepcloneSource() Recipe {
+	r := library("deepclone-source", "0.8.13", "https://codeload.github.com/symfony/php-ext-deepclone/tar.gz/refs/tags/v0.8.13",
+		"4747566a21b2219a9ccebe058a32dd56e9a030e2bc7e7e05a08582009081d377", "MIT")
+	r.InstallPath = "/src"
+	r.Outputs = []string{"config.m4", "deepclone.c", "deepclone_arginfo.h", "php_deepclone.h", "LICENSE"}
 	return r
 }

@@ -262,3 +262,40 @@ func TestPHPConfigurePICFlagDependsOnVersion(t *testing.T) {
 		}
 	}
 }
+
+func TestExtensionDependencies(t *testing.T) {
+	release := phpReleases[DefaultPHPVersion]
+	for _, tc := range []struct {
+		extension string
+		deps      []string
+		flags     []string
+	}{
+		{"deepclone", []string{"deepclone-source"}, []string{"--enable-deepclone"}},
+		{"redis", []string{"redis-source"}, []string{"--enable-redis"}},
+		{"calendar", nil, []string{"--enable-calendar"}},
+		{"mysqli", []string{"openssl", "zlib"}, []string{"--with-mysqli=mysqlnd", "--with-mysqlnd-ssl"}},
+		{"pdo_mysql", []string{"openssl", "zlib"}, []string{"--enable-pdo", "--with-pdo-mysql=mysqlnd"}},
+		{"gd", []string{"libjpeg", "libpng", "zlib"}, []string{"--enable-gd", "--with-jpeg"}},
+		{"imagick", []string{"imagemagick", "imagick-source", "libjpeg", "libpng", "zlib"}, []string{"--with-imagick=" + dependencyRoot + "imagemagick"}},
+	} {
+		t.Run(tc.extension, func(t *testing.T) {
+			_, php, link, err := Profile(release, []string{tc.extension})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(php.Dependencies, tc.deps) {
+				t.Fatalf("got dependencies %v, want %v", php.Dependencies, tc.deps)
+			}
+			if slices.Contains(link, "imagick-source") || slices.Contains(link, "deepclone-source") || slices.Contains(link, "redis-source") {
+				t.Fatal("extension sources leaked into the link inputs")
+			}
+			for _, flag := range tc.flags {
+				if !slices.ContainsFunc(php.Commands, func(command []string) bool {
+					return slices.Contains(command, flag)
+				}) {
+					t.Errorf("missing configure flag %s", flag)
+				}
+			}
+		})
+	}
+}

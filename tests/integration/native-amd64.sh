@@ -16,7 +16,7 @@ version=${2:-8.5.13}
 case "$version" in
   8.5.13)
     # Exercise a manually selected profile that includes both the default and additional modules.
-    sed -i '/^extensions:/s/]$/, filter, session, tokenizer, bcmath, calendar, ctype, exif, fileinfo, ftp, iconv, posix, shmop, sysvmsg, sysvsem, sysvshm]/' "$root/modernphp.yaml"
+    sed -i '/^extensions:/s/]$/, filter, session, tokenizer, bcmath, calendar, ctype, exif, fileinfo, ftp, iconv, posix, shmop, sysvmsg, sysvsem, sysvshm, mysqli, pdo_mysql, gd, imagick, deepclone]/' "$root/modernphp.yaml"
     ;;
   8.6.0)
     sed -i "/^  version:/c\  version: '$version'" "$root/modernphp.yaml"
