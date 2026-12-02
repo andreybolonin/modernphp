@@ -93,6 +93,8 @@ tests/integration/native-amd64.sh ./modernphp
 
 The script builds the 14-extension profile, checks PHP and static HTTP content in clean Debian, verifies a warm cache hit, changes one PHP file to verify that only final linking runs again, and tests offline restoration and compilation with an empty result cache. See the [native recipe ADR](docs/adr/0002-native-recipe-order.md) for the build and verification status.
 
+The release job records the SHA-256 values from two clean offline compilations. See the [reproducibility ADR](docs/adr/0003-offline-reproducibility.md) for the comparison criteria.
+
 ## License
 
 ModernPHP is licensed under the [MIT License](LICENSE). Bundled third-party components retain their own licenses.

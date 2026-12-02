@@ -22,8 +22,10 @@ func (cache *Cache) build(ctx context.Context, node Node, dst string, build func
 		if err := buildOutput(node, dst, build); err != nil {
 			return "cache disabled", err
 		}
-		_, err := treeDigest(dst)
-		return "cache disabled", err
+		if _, err := treeDigest(dst); err != nil {
+			return "cache disabled", err
+		}
+		return "cache disabled", ctx.Err()
 	}
 	root := filepath.Join(cache.Root, "v1", node.Recipe.ID)
 	if err := os.MkdirAll(root, 0700); err != nil {
@@ -39,7 +41,7 @@ func (cache *Cache) build(ctx context.Context, node Node, dst string, build func
 		if err != nil {
 			return "cache corrupt", err
 		}
-		return "cache hit", nil
+		return "cache hit", ctx.Err()
 	}
 
 	if err := buildOutput(node, dst, build); err != nil {
@@ -67,6 +69,9 @@ func (cache *Cache) build(ctx context.Context, node Node, dst string, build func
 	if err := os.WriteFile(filepath.Join(tmp, "sha256"), []byte(checksum), 0600); err != nil {
 		return "cache miss", err
 	}
+	if err := ctx.Err(); err != nil {
+		return "cache miss", err
+	}
 	return "cache miss", os.Rename(tmp, key)
 }
 
@@ -79,7 +84,10 @@ func (cache *Cache) Restore(ctx context.Context, node Node, dst string) error {
 		return err
 	}
 	// Writers publish immutable entries atomically. An unfinished entry is a miss.
-	return restoreArtifact(filepath.Join(cache.Root, "v1", node.Recipe.ID, node.Key), node, dst)
+	if err := restoreArtifact(filepath.Join(cache.Root, "v1", node.Recipe.ID, node.Key), node, dst); err != nil {
+		return err
+	}
+	return ctx.Err()
 }
 
 func restoreArtifact(key string, node Node, dst string) error {

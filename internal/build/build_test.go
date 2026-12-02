@@ -126,6 +126,15 @@ func TestPublish(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "generation-third")); !os.IsNotExist(err) {
 		t.Fatalf("failed generation was left behind: %v", err)
 	}
+	cancelled := makeStage("cancelled")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := publish(ctx, cancelled, root); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected cancelled publication, got %v", err)
+	}
+	if got, err := os.Readlink(current); err != nil || got != generation {
+		t.Fatalf("cancelled publication changed previous generation: %q, %v", got, err)
+	}
 }
 
 func writeFile(t *testing.T, path, data string) {

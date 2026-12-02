@@ -56,6 +56,9 @@ func publish(ctx context.Context, stage, output string) error {
 		return err
 	}
 	defer os.Remove(link)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if err := os.Rename(link, filepath.Join(output, "current")); err != nil {
 		return err
 	}

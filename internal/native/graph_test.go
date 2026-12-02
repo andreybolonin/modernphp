@@ -143,3 +143,68 @@ func TestRestoreFinalArtifactWithoutDependencies(t *testing.T) {
 		t.Fatalf("expected integrity failure, got %v", err)
 	}
 }
+
+func TestExecuteCancellationDiscardsCompletedCallback(t *testing.T) {
+	nodes, err := Plan([]Recipe{
+		{ID: "lib", Version: "1", Outputs: []string{"lib.a"}},
+		{ID: "app", Version: "1", Outputs: []string{"app"}, Dependencies: []string{"lib"}},
+	}, Environment{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, keepCache := range []bool{false, true} {
+		var cache *Cache
+		if keepCache {
+			cache = &Cache{t.TempDir()}
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		err := Execute(ctx, nodes, 1, cache, t.TempDir(), io.Discard,
+			func(_ context.Context, node Node, _ map[string]string, dir string) error {
+				if node.Recipe.ID != "lib" {
+					t.Errorf("started dependent node %s after cancellation", node.Recipe.ID)
+				}
+				if err := os.WriteFile(filepath.Join(dir, node.Recipe.Outputs[0]), []byte("completed"), 0644); err != nil {
+					return err
+				}
+				cancel()
+				return nil
+			})
+		cancel()
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("cache=%v: expected cancellation, got %v", keepCache, err)
+		}
+		if cache != nil {
+			node := nodes[0]
+			if err := cache.Restore(t.Context(), node, t.TempDir()); !errors.Is(err, ErrCacheMiss) {
+				t.Fatalf("cancelled output entered the cache: %v", err)
+			}
+		}
+	}
+}
+
+func TestProfileChangeInvalidatesOnlyDependentRecipes(t *testing.T) {
+	recipes, php, libraries := Profile()
+	recipes = append(recipes, FrankenPHP("pinned", "same-app", php.ID, libraries))
+	before, err := Plan(recipes, Environment{"linux/amd64/glibc", "pinned"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range recipes {
+		if recipes[i].ID == "openssl" {
+			recipes[i].Revision++
+			break
+		}
+	}
+	after, err := Plan(recipes, Environment{"linux/amd64/glibc", "pinned"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	invalidated := map[string]bool{
+		"openssl": true, "curl": true, "libpq": true, "php-profile": true, "frankenphp": true,
+	}
+	for i, node := range before {
+		if (node.Key != after[i].Key) != invalidated[node.Recipe.ID] {
+			t.Errorf("unexpected invalidation result for %s", node.Recipe.ID)
+		}
+	}
+}

@@ -190,5 +190,8 @@ func Execute(ctx context.Context, nodes []Node, workers int, cache *Cache, works
 			}
 		}
 	}
-	return failure
+	if failure != nil {
+		return failure
+	}
+	return ctx.Err()
 }

@@ -79,3 +79,29 @@ grep -q '^\[php-profile\] cache miss' "$root/offline-compile.log"
 grep -q '^\[frankenphp\] cache miss' "$root/offline-compile.log"
 cmp "$root/modernphp.lock" "$root/original.lock"
 MODERNPHP_EXPECTED_PHP=modernphp-updated tests/integration/smoke.sh "$root/dist/app"
+
+artifact_sha256() {
+  python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["binary_sha256"])' "$root/dist/app/current/manifest.json"
+}
+first_sha=$(artifact_sha256)
+# This isolated test cache must contain no compiled results for the second build.
+rm -rf "$root/cache/artifacts"
+offline --compile >"$root/offline-repeat.log" 2>&1 || { cat "$root/offline-repeat.log"; exit 1; }
+grep -q '^\[php-profile\] cache miss' "$root/offline-repeat.log"
+grep -q '^\[frankenphp\] cache miss' "$root/offline-repeat.log"
+cmp "$root/modernphp.lock" "$root/original.lock"
+MODERNPHP_EXPECTED_PHP=modernphp-updated tests/integration/smoke.sh "$root/dist/app"
+second_sha=$(artifact_sha256)
+
+report_reproducibility() {
+  printf 'First clean offline build SHA-256: %s\nSecond clean offline build SHA-256: %s\n' "$first_sha" "$second_sha"
+  if [ "$first_sha" = "$second_sha" ]; then
+    printf '%s\n' 'Both clean builds produced identical binaries on this runner.'
+  else
+    printf '%s\n' 'Both builds passed smoke tests and produced different binary hashes.'
+  fi
+}
+report_reproducibility
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+  report_reproducibility >>"$GITHUB_STEP_SUMMARY"
+fi
