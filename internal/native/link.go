@@ -19,22 +19,29 @@ WORKDIR /go/src/app
 COPY embed/ ./
 COPY module-checksums /tmp/modernphp-module-checksums
 COPY deps/ /opt/modernphp/deps/
-RUN test "$(git rev-parse HEAD)" = "%s" && sha256sum -c /tmp/modernphp-module-checksums && mkdir -p /out/licenses && cp LICENSE /out/licenses/FrankenPHP.txt
-RUN set -eu; \
-  ln -s /opt/modernphp/deps/%s /opt/modernphp/php; \
-  export PATH="/opt/spc-pkgroot/go-xcaddy/bin:$PATH" GOTOOLCHAIN=local GOWORK=off CGO_ENABLED=1; \
-  export CGO_CFLAGS="$(/opt/modernphp/php/bin/php-config --includes) -DFRANKENPHP_VERSION=1.14.0"; \
-  cpp_archive="$(g++ -print-file-name=libstdc++.a)"; \
-  php_libs="$(/opt/modernphp/php/bin/php-config --libs | sed "s@-lstdc++\$@$cpp_archive@; s@-lstdc++ @$cpp_archive @g")"; \
-  export CGO_LDFLAGS="-L/opt/modernphp/php/lib -lphp $(/opt/modernphp/php/bin/php-config --ldflags) $php_libs -lpthread"; \
-  cd caddy; \
-  go build -mod=readonly -trimpath -buildmode=pie -tags=nobrotli,nowatcher,nomercure -ldflags="-linkmode=external -extldflags=-static-libgcc" -o /out/app ./frankenphp; \
-  go mod verify; \
-  (cd .. && sha256sum -c /tmp/modernphp-module-checksums); \
-  go version -m /out/app >/out/licenses/build-info.txt; \
-  for dep in /opt/modernphp/deps/*; do if test -d "$dep/licenses"; then cp -r "$dep/licenses" "/out/licenses/$(basename "$dep")"; fi; done
+COPY link.sh /tmp/modernphp-link.sh
+RUN /bin/sh /tmp/modernphp-link.sh
 FROM scratch
 COPY --from=build /out/ /
+`
+
+const linkScript = `set -eu
+test "$(git rev-parse HEAD)" = "%s"
+sha256sum -c /tmp/modernphp-module-checksums
+mkdir -p /out/licenses
+cp LICENSE /out/licenses/FrankenPHP.txt
+ln -s /opt/modernphp/deps/%s /opt/modernphp/php
+export PATH="/opt/spc-pkgroot/go-xcaddy/bin:$PATH" GOTOOLCHAIN=local GOWORK=off CGO_ENABLED=1
+export CGO_CFLAGS="$(/opt/modernphp/php/bin/php-config --includes) -DFRANKENPHP_VERSION=1.14.0"
+cpp_archive="$(g++ -print-file-name=libstdc++.a)"
+php_libs="$(/opt/modernphp/php/bin/php-config --libs | sed "s@-lstdc++\$@$cpp_archive@; s@-lstdc++ @$cpp_archive @g")"
+export CGO_LDFLAGS="-L/opt/modernphp/php/lib -lphp $(/opt/modernphp/php/bin/php-config --ldflags) $php_libs -lpthread"
+cd caddy
+go build -mod=readonly -trimpath -buildmode=pie -tags=nobrotli,nowatcher,nomercure -ldflags="-linkmode=external -extldflags=-static-libgcc" -o /out/app ./frankenphp
+go mod verify
+(cd .. && sha256sum -c /tmp/modernphp-module-checksums)
+go version -m /out/app >/out/licenses/build-info.txt
+for dep in /opt/modernphp/deps/*; do if test -d "$dep/licenses"; then cp -r "$dep/licenses" "/out/licenses/$(basename "$dep")"; fi; done
 `
 
 func FrankenPHP(revision, appDigest, phpID string, libraries []string) Recipe {
@@ -48,7 +55,7 @@ func FrankenPHP(revision, appDigest, phpID string, libraries []string) Recipe {
 			{"caddy/go.sum", "c86fe7566f9d2aaf164f1bb51bda27c768ce7f56f37c9004f1119cb4455d2094"},
 		},
 		Revision: 3, Outputs: []string{"app", "licenses/FrankenPHP.txt", "licenses/build-info.txt"},
-		Commands: [][]string{{linkRecipe}},
+		Commands: [][]string{{linkRecipe, linkScript}},
 	}
 }
 
@@ -69,16 +76,15 @@ func LinkBuilder(app, phpID string, cacheGo bool, log io.Writer) Builder {
 		if err := writeEmbedding(filepath.Join(dir, "embed"), app); err != nil {
 			return err
 		}
-		var checksums strings.Builder
-		for _, file := range node.Recipe.Files {
-			fmt.Fprintf(&checksums, "%s  %s\n", file.SHA256, file.Path)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "module-checksums"), []byte(checksums.String()), 0600); err != nil {
+		if err := writeModuleChecksums(dir, node); err != nil {
 			return err
 		}
-		recipe := fmt.Sprintf(linkRecipe, node.Environment.Toolchain, node.Recipe.Version, phpID)
+		if err := os.WriteFile(filepath.Join(dir, "link.sh"), []byte(fmt.Sprintf(linkScript, node.Recipe.Version, phpID)), 0600); err != nil {
+			return err
+		}
+		recipe := fmt.Sprintf(linkRecipe, node.Environment.Toolchain)
 		if cacheGo {
-			recipe = strings.Replace(recipe, "RUN set -eu;", "RUN --mount=type=cache,target=/modernphp-go-build --mount=type=cache,target=/modernphp-go-mod set -eu; export GOCACHE=/modernphp-go-build GOMODCACHE=/modernphp-go-mod;", 1)
+			recipe = strings.Replace(recipe, "RUN /bin/sh", "RUN --mount=type=cache,target=/modernphp-go-build --mount=type=cache,target=/modernphp-go-mod env GOCACHE=/modernphp-go-build GOMODCACHE=/modernphp-go-mod /bin/sh", 1)
 		}
 		if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte(recipe), 0600); err != nil {
 			return err
@@ -88,6 +94,14 @@ func LinkBuilder(app, phpID string, cacheGo bool, log io.Writer) Builder {
 		cmd.Stdout, cmd.Stderr = log, log
 		return cmd.Run()
 	}
+}
+
+func writeModuleChecksums(dir string, node Node) error {
+	var checksums strings.Builder
+	for _, file := range node.Recipe.Files {
+		fmt.Fprintf(&checksums, "%s  %s\n", file.SHA256, file.Path)
+	}
+	return os.WriteFile(filepath.Join(dir, "module-checksums"), []byte(checksums.String()), 0600)
 }
 
 func writeEmbedding(dst, app string) error {

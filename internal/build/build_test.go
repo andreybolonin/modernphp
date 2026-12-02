@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -197,5 +198,37 @@ func TestLockTracksBuildInputs(t *testing.T) {
 	got, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(first, got) {
 		t.Fatalf("drift check rewrote the lockfile: %v", err)
+	}
+}
+
+func TestOfflineCompilationReportsMissingInputs(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("MODERNPHP_CACHE_DIR", filepath.Join(root, "cache"))
+	docker := filepath.Join(root, "docker")
+	writeFile(t, docker, "#!/bin/sh\n[ \"$1 $2\" = \"image inspect\" ]\n")
+	if err := os.Chmod(docker, 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", root)
+	config := filepath.Join(root, "modernphp.yaml")
+	writeFile(t, config, "application: {embed: false}\n")
+	plan, err := Load(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := WriteLock(config, plan); err != nil {
+		t.Fatal(err)
+	}
+	err = BuildOffline(t.Context(), config, plan, true, io.Discard)
+	if err == nil {
+		t.Fatal("offline compile unexpectedly started without prepared inputs")
+	}
+	for _, message := range []string{"missing or invalid offline inputs", "php-profile source", "zlib source", "Go module proxy"} {
+		if !strings.Contains(err.Error(), message) {
+			t.Errorf("missing diagnostic %q in %v", message, err)
+		}
+	}
+	if _, err := os.Stat(plan.Output); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("preflight modified the output: %v", err)
 	}
 }

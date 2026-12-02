@@ -23,7 +23,7 @@ func main() {
 }
 
 func run(ctx context.Context, args []string) error {
-	const usage = "usage: modernphp {doctor|validate|plan|lock|build} [--config modernphp.yaml]"
+	const usage = "usage: modernphp {doctor|validate|plan|lock|prepare|build} [--config modernphp.yaml]"
 	if len(args) == 0 {
 		return errors.New(usage)
 	}
@@ -31,7 +31,7 @@ func run(ctx context.Context, args []string) error {
 	case "--help", "-h":
 		fmt.Println(usage)
 		return nil
-	case "doctor", "validate", "plan", "lock", "build":
+	case "doctor", "validate", "plan", "lock", "prepare", "build":
 	default:
 		return fmt.Errorf("unknown command %q; %s", args[0], usage)
 	}
@@ -39,11 +39,16 @@ func run(ctx context.Context, args []string) error {
 	config := flags.String("config", "modernphp.yaml", "path to build configuration")
 	var jsonPlan *bool
 	backend := ""
-	locked := false
+	locked, offline, compile := false, false, false
 	if args[0] == "build" {
+		flags.BoolVar(&compile, "compile", false, "compile using prepared inputs (requires --offline --locked)")
+		flags.BoolVar(&offline, "offline", false, "restore a cached artifact without network access (requires --locked)")
 		flags.BoolVar(&locked, "locked", false, "require an unchanged lockfile before building")
 	}
-	if args[0] == "build" || args[0] == "plan" || args[0] == "lock" {
+	if args[0] == "prepare" {
+		flags.BoolVar(&locked, "locked", false, "require an unchanged lockfile")
+	}
+	if args[0] == "build" || args[0] == "plan" || args[0] == "lock" || args[0] == "prepare" {
 		flags.StringVar(&backend, "backend", "", "override the configured backend")
 	}
 	if args[0] == "plan" {
@@ -89,13 +94,29 @@ func run(ctx context.Context, args []string) error {
 			return err
 		}
 		fmt.Println(path)
+	case "prepare":
+		if !locked {
+			return errors.New("prepare requires --locked")
+		}
+		return build.Prepare(ctx, *config, plan, os.Stderr)
 	case "build":
-		if locked {
+		if compile && !offline {
+			return errors.New("--compile requires --offline --locked")
+		}
+		if offline && !locked {
+			return errors.New("--offline requires --locked")
+		}
+		if locked && !offline {
 			if err := build.CheckLock(*config, plan); err != nil {
 				return err
 			}
 		}
-		if err := build.Build(ctx, plan, os.Stderr); err != nil {
+		if offline {
+			err = build.BuildOffline(ctx, *config, plan, compile, os.Stderr)
+		} else {
+			err = build.Build(ctx, plan, os.Stderr)
+		}
+		if err != nil {
 			return err
 		}
 		fmt.Println(filepath.Join(plan.Output, "current", "app"))

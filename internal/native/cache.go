@@ -35,28 +35,11 @@ func (cache *Cache) build(ctx context.Context, node Node, dst string, build func
 		return "cache lock", err
 	}
 	defer lock.Close()
-	if info, err := os.Lstat(key); err == nil {
-		if !info.IsDir() {
-			return "cache corrupt", errors.New("artifact entry is not a directory")
-		}
-		record, err := os.ReadFile(filepath.Join(key, "sha256"))
+	if err := restoreArtifact(key, node, dst); !errors.Is(err, ErrCacheMiss) {
 		if err != nil {
 			return "cache corrupt", err
 		}
-		content := filepath.Join(key, "output")
-		actual, err := treeDigest(content)
-		if err != nil {
-			return "cache corrupt", err
-		}
-		if actual != string(record) {
-			return "cache corrupt", errors.New("artifact digest mismatch")
-		}
-		if err := checkOutputs(node, content); err != nil {
-			return "cache corrupt", err
-		}
-		return "cache hit", os.CopyFS(dst, os.DirFS(content))
-	} else if !os.IsNotExist(err) {
-		return "cache error", err
+		return "cache hit", nil
 	}
 
 	if err := buildOutput(node, dst, build); err != nil {
@@ -85,6 +68,47 @@ func (cache *Cache) build(ctx context.Context, node Node, dst string, build func
 		return "cache miss", err
 	}
 	return "cache miss", os.Rename(tmp, key)
+}
+
+// ErrCacheMiss means the requested artifact has no completed cache entry.
+var ErrCacheMiss = errors.New("artifact cache miss")
+
+// Restore reads a completed artifact without compiling or populating the cache.
+func (cache *Cache) Restore(ctx context.Context, node Node, dst string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// Writers publish immutable entries atomically. An unfinished entry is a miss.
+	return restoreArtifact(filepath.Join(cache.Root, "v1", node.Recipe.ID, node.Key), node, dst)
+}
+
+func restoreArtifact(key string, node Node, dst string) error {
+	info, err := os.Lstat(key)
+	if os.IsNotExist(err) {
+		return ErrCacheMiss
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return errors.New("artifact entry is not a directory")
+	}
+	record, err := os.ReadFile(filepath.Join(key, "sha256"))
+	if err != nil {
+		return err
+	}
+	content := filepath.Join(key, "output")
+	actual, err := treeDigest(content)
+	if err != nil {
+		return err
+	}
+	if actual != string(record) {
+		return errors.New("artifact digest mismatch")
+	}
+	if err := checkOutputs(node, content); err != nil {
+		return err
+	}
+	return os.CopyFS(dst, os.DirFS(content))
 }
 
 func buildOutput(node Node, dst string, build func(string) error) error {

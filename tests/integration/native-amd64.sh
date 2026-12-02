@@ -3,7 +3,7 @@ set -eu
 
 if [ "$(uname -s)/$(uname -m)" != Linux/x86_64 ] ||
    [ "$(docker info --format '{{.OSType}}/{{.Architecture}}')" != linux/x86_64 ]; then
-  echo "P1 release acceptance requires a Linux x86_64 host and Docker daemon" >&2
+  echo "Native release acceptance requires a Linux x86_64 host and Docker daemon" >&2
   exit 1
 fi
 
@@ -39,10 +39,43 @@ if grep -q 'cache miss' "$root/warm.log"; then
   exit 1
 fi
 
+offline() {
+  sudo unshare --net -- runuser -u "$(id -un)" -- env PATH="$PATH" MODERNPHP_CACHE_DIR="$root/cache" \
+    "$cli" build --offline --locked --config "$root/modernphp.yaml" "$@"
+}
+
+offline >"$root/offline.log" 2>&1 || { cat "$root/offline.log"; exit 1; }
+grep -q '^\[frankenphp\] offline cache hit' "$root/offline.log"
+tests/integration/smoke.sh "$root/dist/app"
+previous=$(readlink "$root/dist/app/current")
 printf '%s\n' '<?php echo "modernphp-updated";' >"$root/fixtures/php/public/index.php"
+if offline >"$root/offline-miss.log" 2>&1; then
+  echo "unexpected offline cache hit after changing the app" >&2
+  exit 1
+fi
+grep -q 'offline cache miss' "$root/offline-miss.log" || { cat "$root/offline-miss.log"; exit 1; }
+test "$(readlink "$root/dist/app/current")" = "$previous"
 build edited
 grep -q '^\[frankenphp\] cache miss' "$root/edited.log"
 grep -q '^\[php-profile\] cache hit' "$root/edited.log"
 test "$(grep -c 'cache miss' "$root/edited.log")" = 1
 MODERNPHP_EXPECTED_PHP=modernphp-updated tests/integration/smoke.sh "$root/dist/app"
 cmp "$root/modernphp.lock" "$root/original.lock"
+
+previous=$(readlink "$root/dist/app/current")
+key=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["native_artifact_key"])' "$root/dist/app/current/manifest.json")
+printf 'corrupt\n' >"$root/cache/artifacts/v1/frankenphp/$key/sha256"
+if offline >"$root/offline-corrupt.log" 2>&1; then
+  echo "unexpected offline restore of a corrupt artifact" >&2
+  exit 1
+fi
+grep -q 'artifact digest mismatch' "$root/offline-corrupt.log" || { cat "$root/offline-corrupt.log"; exit 1; }
+test "$(readlink "$root/dist/app/current")" = "$previous"
+
+"$cli" prepare --locked --config "$root/modernphp.yaml"
+mv "$root/cache/artifacts" "$root/online-artifacts"
+offline --compile >"$root/offline-compile.log" 2>&1 || { cat "$root/offline-compile.log"; exit 1; }
+grep -q '^\[php-profile\] cache miss' "$root/offline-compile.log"
+grep -q '^\[frankenphp\] cache miss' "$root/offline-compile.log"
+cmp "$root/modernphp.lock" "$root/original.lock"
+MODERNPHP_EXPECTED_PHP=modernphp-updated tests/integration/smoke.sh "$root/dist/app"

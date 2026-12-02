@@ -17,6 +17,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"modernphp/internal/native"
 )
 
 const dockerfile = `FROM %s AS builder
@@ -94,7 +96,36 @@ func Doctor(ctx context.Context, w io.Writer) error {
 	return nil
 }
 
+type buildMode uint8
+
+const (
+	onlineBuild buildMode = iota
+	offlineRestore
+	offlineCompile
+)
+
 func Build(ctx context.Context, plan Plan, log io.Writer) error {
+	return build(ctx, plan, onlineBuild, "", log)
+}
+
+func BuildOffline(ctx context.Context, config string, plan Plan, compile bool, log io.Writer) error {
+	if err := CheckLock(config, plan); err != nil {
+		return err
+	}
+	if compile {
+		modules, err := checkPrepared(ctx, plan)
+		if err != nil {
+			return err
+		}
+		return build(ctx, plan, offlineCompile, modules, log)
+	}
+	if !plan.Cache {
+		return fmt.Errorf("offline artifact retrieval requires build.cache enabled")
+	}
+	return build(ctx, plan, offlineRestore, "", log)
+}
+
+func build(ctx context.Context, plan Plan, mode buildMode, modules string, log io.Writer) error {
 	contextDir, err := os.MkdirTemp("", "modernphp-context-")
 	if err != nil {
 		return err
@@ -118,7 +149,7 @@ func Build(ctx context.Context, plan Plan, log io.Writer) error {
 		Verifier: plan.Runtime, FrankenPHP: frankenRevision, Requested: plan.Extensions, AppDigest: appDigest,
 	}
 	if plan.Backend == "native" {
-		manifest.NativeArtifact, err = buildNative(ctx, plan, contextDir, appDigest, bundle, log)
+		manifest.NativeArtifact, err = buildNative(ctx, plan, contextDir, appDigest, bundle, mode, modules, log)
 	} else {
 		err = buildUpstream(ctx, plan, contextDir, bundle, log, &manifest)
 	}
@@ -135,7 +166,7 @@ func Build(ctx context.Context, plan Plan, log io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("read FrankenPHP Go build metadata: %w", err)
 	}
-	runtime, err := verify(ctx, plan, binary, log)
+	runtime, err := verify(ctx, plan, binary, mode != onlineBuild, log)
 	if err != nil {
 		return err
 	}
@@ -204,12 +235,15 @@ func csvOption(fields ...string) string {
 	return strings.TrimSuffix(buf.String(), "\n")
 }
 
-func verify(ctx context.Context, plan Plan, binary string, log io.Writer) (Runtime, error) {
-	// Resolve the pinned runtime image before the isolated probe runs.
-	pull := exec.CommandContext(ctx, "docker", "pull", "--platform", "linux/amd64", plan.Runtime)
-	pull.Stdout, pull.Stderr = log, log
-	if err := pull.Run(); err != nil {
-		return Runtime{}, fmt.Errorf("fetch verifier image: %w", err)
+func verify(ctx context.Context, plan Plan, binary string, offline bool, log io.Writer) (Runtime, error) {
+	if offline {
+		if err := native.CheckLocalImage(ctx, plan.Runtime); err != nil {
+			return Runtime{}, fmt.Errorf("offline verification requires local image %s: %w", plan.Runtime, err)
+		}
+	} else {
+		if err := native.PullImage(ctx, plan.Runtime, log); err != nil {
+			return Runtime{}, fmt.Errorf("fetch verifier image: %w", err)
+		}
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
@@ -221,7 +255,7 @@ func verify(ctx context.Context, plan Plan, binary string, log io.Writer) (Runti
 		_ = exec.CommandContext(cleanup, "docker", "rm", "-f", containerName).Run()
 	}()
 	mount := csvOption("type=bind", "source="+binary, "target=/modernphp", "readonly")
-	cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "-i", "--name", containerName,
+	cmd := exec.CommandContext(ctx, "docker", "run", "--pull=never", "--rm", "-i", "--name", containerName,
 		"--platform", "linux/amd64", "--network", "none", "--cap-drop", "ALL",
 		"--security-opt", "no-new-privileges", "--user", "65534:65534", "--mount", mount,
 		plan.Runtime, "/bin/sh", "-ec", "cat >/tmp/probe.php; exec /modernphp php-cli /tmp/probe.php")

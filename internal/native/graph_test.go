@@ -103,3 +103,43 @@ func TestCacheRestoresContainedLinks(t *testing.T) {
 		t.Fatalf("relative link was not restored: %q, %v", target, err)
 	}
 }
+
+func TestRestoreFinalArtifactWithoutDependencies(t *testing.T) {
+	nodes, err := Plan([]Recipe{
+		{ID: "lib", Version: "1", Outputs: []string{"lib.a"}},
+		{ID: "frankenphp", Version: "1", Outputs: []string{"app"}, Dependencies: []string{"lib"}},
+	}, Environment{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := &Cache{t.TempDir()}
+	if err := Execute(t.Context(), nodes, 1, cache, t.TempDir(), io.Discard,
+		func(_ context.Context, node Node, _ map[string]string, dir string) error {
+			return os.WriteFile(filepath.Join(dir, node.Recipe.Outputs[0]), []byte("artifact"), 0755)
+		}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(cache.Root, "v1", "lib")); err != nil {
+		t.Fatal(err)
+	}
+	final := nodes[1]
+	dst := t.TempDir()
+	if err := cache.Restore(t.Context(), final, dst); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dst, "app")); err != nil {
+		t.Fatal(err)
+	}
+	missing := final
+	missing.Key = "absent"
+	if err := cache.Restore(t.Context(), missing, t.TempDir()); !errors.Is(err, ErrCacheMiss) {
+		t.Fatalf("expected cache miss, got %v", err)
+	}
+	path := filepath.Join(cache.Root, "v1", final.Recipe.ID, final.Key, "output", "app")
+	if err := os.WriteFile(path, []byte("corrupt"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.Restore(t.Context(), final, t.TempDir()); err == nil || errors.Is(err, ErrCacheMiss) {
+		t.Fatalf("expected integrity failure, got %v", err)
+	}
+}

@@ -34,6 +34,26 @@ The `lock` command writes `modernphp.lock` next to the selected configuration. I
 
 A locked build rejects drift before compilation and leaves the lockfile intact. Edit application files and change the output path or cache setting without refreshing the lock. Run `modernphp lock` explicitly when changing the build profile or upgrading the recipe registry. Locked builds can fetch missing pinned inputs online.
 
+### Restore an artifact offline
+
+```sh
+./modernphp build --offline --locked
+```
+
+With caching enabled, run a locked build online first. Offline mode restores the verified final artifact for the same staged app and runs its verification using the pinned Debian image already present in local Docker. It skips source fetches, dependency builds, linking, and image pulls. An absent or corrupt entry leaves the previously published bundle in place.
+
+### Compile offline from prepared inputs
+
+```sh
+./modernphp lock
+./modernphp prepare --locked
+./modernphp build --offline --locked --compile
+```
+
+Run `prepare` with network access. It fetches the pinned compiler and Debian images into local Docker, caches verified source archives, and prepares a local Go module proxy from the pinned FrankenPHP module files. Source patches and recipe commands are embedded in ModernPHP and covered by the lock. Keep the same Docker daemon and `MODERNPHP_CACHE_DIR` for the offline build.
+
+The offline compilation command checks the complete input set before starting a compiler. It runs each recipe and FrankenPHP linking with Docker networking disabled and image pulling blocked. It can reuse cached outputs. Set `build.cache: false` to bypass the compiled-result cache. If a lockfile was produced by an older recipe registry, refresh it with `modernphp lock` before preparing inputs.
+
 ## Output
 
 The default bundle is `dist/app/current`. It contains `app`, `manifest.json` and `licenses/`. Tools reading several members should resolve `current` once and use that generation for all reads. On build failure the previous published generation stays available. Old generations are retained.
@@ -71,7 +91,7 @@ Run the release acceptance script on Linux x86_64 with a Linux x86_64 Docker dae
 tests/integration/native-amd64.sh ./modernphp
 ```
 
-The script builds the 14-extension profile, checks PHP and static HTTP content in clean Debian, verifies a warm cache hit, and changes one PHP file to verify that only final linking runs again. See the [native recipe ADR](docs/adr/0002-native-recipe-order.md) for the build and verification status.
+The script builds the 14-extension profile, checks PHP and static HTTP content in clean Debian, verifies a warm cache hit, changes one PHP file to verify that only final linking runs again, and tests offline restoration and compilation with an empty result cache. See the [native recipe ADR](docs/adr/0002-native-recipe-order.md) for the build and verification status.
 
 ## License
 
