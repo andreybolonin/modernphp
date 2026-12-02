@@ -14,15 +14,18 @@ import (
 )
 
 var bootstrapExtensions = []string{"filter", "session", "tokenizer"}
-var profileExtensions = native.DefaultExtensions()
 
 func nativeNodes(plan Plan, appDigest string) ([]native.Node, string, error) {
-	php := native.PHPBootstrap()
+	release, err := native.ResolvePHPVersion(plan.PHP)
+	if err != nil {
+		return nil, "", err
+	}
+	php := native.PHPBootstrap(release)
 	recipes := []native.Recipe{php}
 	var dependencies []string
 	if !slices.Equal(plan.Extensions, bootstrapExtensions) {
 		var err error
-		recipes, php, dependencies, err = native.Profile(plan.Extensions)
+		recipes, php, dependencies, err = native.Profile(release, plan.Extensions)
 		if err != nil {
 			return nil, "", err
 		}

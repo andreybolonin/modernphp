@@ -46,11 +46,14 @@ var extensionRecipes = []extensionRecipe{
 	{"sysvshm", "--enable-sysvshm", ""},
 }
 
-func Profile(extensions []string) ([]Recipe, Recipe, []string, error) {
+func Profile(release PHPRelease, extensions []string) ([]Recipe, Recipe, []string, error) {
 	selections := make(map[string]bool, len(extensions))
 	for _, name := range extensions {
 		if !slices.ContainsFunc(extensionRecipes, func(ext extensionRecipe) bool { return ext.name == name }) {
 			return nil, Recipe{}, nil, fmt.Errorf("unsupported native extension %q", name)
+		}
+		if release.restrictedExtensions != nil && !slices.Contains(release.restrictedExtensions, name) {
+			return nil, Recipe{}, nil, fmt.Errorf("extension %q is unavailable for PHP %s; choose from %s", name, release.Version, strings.Join(release.restrictedExtensions, ", "))
 		}
 		selections[name] = true
 	}
@@ -75,9 +78,8 @@ func Profile(extensions []string) ([]Recipe, Recipe, []string, error) {
 		}
 	}
 
-	php := PHPBootstrap()
+	php := PHPBootstrap(release)
 	php.ID = "php-profile"
-	php.Outputs = append(php.Outputs, "licenses/Zend.txt")
 	cfg := slices.DeleteFunc(php.Commands[0], func(flag string) bool {
 		return flag == "--enable-filter" || flag == "--enable-session" || flag == "--enable-tokenizer"
 	})
@@ -142,19 +144,22 @@ sed -i '/^EXTRA_LIBS="\$EXTRA_LIBS \$DLIBS \$LIBS"$/s|"$| '"$1"'"|' configure.ac
 }
 `, "configure-php"}, cfg...))
 	php.Commands = append(commands, php.Commands[1:len(php.Commands)-1]...)
-	php.Commands = append(php.Commands, []string{"cp", "Zend/LICENSE", php.InstallPath + "/licenses/Zend.txt"})
+	if release.zendLicense {
+		php.Outputs = append(php.Outputs, "licenses/Zend.txt")
+		php.Commands = append(php.Commands, []string{"cp", "Zend/LICENSE", php.InstallPath + "/licenses/Zend.txt"})
+	}
 	if selections["redis"] {
 		php.Outputs = append(php.Outputs, "licenses/Redis.txt")
 		php.Commands = append(php.Commands, []string{"cp", "ext/redis/LICENSE", php.InstallPath + "/licenses/Redis.txt"})
 	}
 	probe := []string{php.InstallPath + "/bin/php", "-n", "-r",
-		`if (PHP_VERSION !== '8.5.13' || !PHP_ZTS) exit(1);
-foreach (array_slice($argv, 1) as $name) {
+		`if (PHP_VERSION !== $argv[1] || !PHP_ZTS) exit(1);
+foreach (array_slice($argv, 2) as $name) {
  if (!extension_loaded($name === 'opcache' ? 'Zend OPcache' : $name)) {
   fwrite(STDERR, "missing $name\n");
   exit(1);
  }
-}`, "--"}
+}`, "--", release.Version}
 	php.Commands = append(php.Commands, append(probe, extensions...))
 	return append(recipes, php), php, libraries, nil
 }

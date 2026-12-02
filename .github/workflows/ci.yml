@@ -7,6 +7,10 @@ permissions:
 
 jobs:
   linux-amd64:
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.5.13', '8.6.0']
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -22,4 +26,4 @@ jobs:
           ./modernphp doctor
           ./modernphp validate
           ./modernphp plan --json
-      - run: tests/integration/native-amd64.sh ./modernphp
+      - run: tests/integration/native-amd64.sh ./modernphp "${{ matrix.php }}"

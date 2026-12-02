@@ -147,7 +147,7 @@ func writeFile(t *testing.T, path, data string) {
 func TestNativeApplicationChangesOnlyLinkKey(t *testing.T) {
 	plan := Plan{
 		Target:  Target{"frankenphp", "linux", "amd64", "glibc"},
-		Builder: builderImage, Extensions: profileExtensions,
+		Builder: builderImage, PHP: pinnedPHP, Extensions: []string{"pdo_pgsql", "zip"},
 	}
 	first, _, err := nativeNodes(plan, "original")
 	if err != nil {
@@ -239,5 +239,53 @@ func TestOfflineCompilationReportsMissingInputs(t *testing.T) {
 	}
 	if _, err := os.Stat(plan.Output); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("preflight modified the output: %v", err)
+	}
+}
+
+func TestExactPHPVersionControlsPlanAndLock(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "modernphp.yaml")
+	configure := func(version, extensions string) {
+		t.Helper()
+		writeFile(t, path, "php: {version: '"+version+"'}\napplication: {embed: false}\nextensions: ["+extensions+"]\n")
+	}
+	configure("8.5.13", "bcmath")
+	before, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, _, err := nativeNodes(before, "unchanged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := WriteLock(path, before); err != nil {
+		t.Fatal(err)
+	}
+	configure("8.6.0", "bcmath")
+	after, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, _, err := nativeNodes(after, "unchanged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.PHP != "8.6.0" || second[0].Recipe.Version != after.PHP {
+		t.Fatalf("selected version did not reach the recipe: %s %s", after.PHP, second[0].Recipe.Version)
+	}
+	if first[0].Recipe.SourceSHA256 == second[0].Recipe.SourceSHA256 || first[0].Key == second[0].Key ||
+		first[len(first)-1].Key == second[len(second)-1].Key {
+		t.Fatal("PHP version change did not invalidate PHP and FrankenPHP")
+	}
+	if err := CheckLock(path, after); err == nil || !strings.Contains(err.Error(), "drift in PHP") {
+		t.Fatalf("expected PHP version drift, got %v", err)
+	}
+	configure("8.6.0", "redis")
+	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), `extension "redis" is unavailable for PHP 8.6.0`) {
+		t.Fatalf("expected version-specific extension rejection, got %v", err)
+	}
+	configure("8.6", "")
+	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "unsupported PHP version") {
+		t.Fatalf("expected unknown version rejection, got %v", err)
 	}
 }

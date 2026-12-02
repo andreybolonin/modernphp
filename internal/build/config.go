@@ -11,12 +11,14 @@ import (
 	"strings"
 
 	"go.yaml.in/yaml/v3"
+
+	"modernphp/internal/native"
 )
 
 const (
 	builderImage    = "docker.io/dunglas/frankenphp@sha256:38a1294ebf2f759573810eb0b347f680041a8bf69ff7bf2a504a1368083d5790"
 	runtimeImage    = "docker.io/library/debian@sha256:c67e92c8099ba22853ab4cfda7cfb494d253d6012ca82dee98ba8976772af018"
-	pinnedPHP       = "8.5.13"
+	pinnedPHP       = native.DefaultPHPVersion
 	frankenRevision = "30c6bb778ebbb56d7dceb939993160210fba01b2"
 )
 
@@ -99,17 +101,24 @@ func LoadBackend(path, backend string) (Plan, error) {
 	if backend != "" {
 		cfg.Build.Backend = backend
 	}
-	if cfg.Schema != 1 || cfg.Target != want || (cfg.PHP.Version != "8.5" && cfg.PHP.Version != pinnedPHP) || !cfg.PHP.ZTS {
-		return Plan{}, errors.New("requires schema 1, FrankenPHP linux/amd64/glibc and PHP 8.5.13 ZTS")
+	if cfg.Schema != 1 || cfg.Target != want || !cfg.PHP.ZTS {
+		return Plan{}, errors.New("requires schema 1, FrankenPHP linux/amd64/glibc and PHP ZTS")
+	}
+	release, err := native.ResolvePHPVersion(cfg.PHP.Version)
+	if err != nil {
+		return Plan{}, err
 	}
 	switch cfg.Build.Backend {
 	case "upstream":
+		if release.Version != pinnedPHP {
+			return Plan{}, fmt.Errorf("upstream reference requires PHP %s; use the native backend for PHP %s", pinnedPHP, release.Version)
+		}
 		if cfg.Extensions == nil {
 			cfg.Extensions = slices.Clone(bootstrapExtensions)
 		}
 	case "native":
 		if cfg.Extensions == nil {
-			cfg.Extensions = slices.Clone(profileExtensions)
+			cfg.Extensions = release.DefaultExtensions()
 		}
 	default:
 		return Plan{}, fmt.Errorf("unsupported backend %q", cfg.Build.Backend)
@@ -171,7 +180,7 @@ func LoadBackend(path, backend string) (Plan, error) {
 		}
 	}
 	plan := Plan{
-		Cache: cfg.Build.Cache, Schema: 1, Backend: cfg.Build.Backend, Target: cfg.Target, PHP: pinnedPHP,
+		Cache: cfg.Build.Cache, Schema: 1, Backend: cfg.Build.Backend, Target: cfg.Target, PHP: release.Version,
 		ZTS: cfg.PHP.ZTS, Extensions: cfg.Extensions, App: app, Embed: cfg.Application.Embed,
 		Exclude: cfg.Application.Exclude, Output: out, Builder: builderImage, Runtime: runtimeImage,
 	}

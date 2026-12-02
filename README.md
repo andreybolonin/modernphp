@@ -23,6 +23,22 @@ The smoke script also needs Python 3.11 or newer. Each command accepts `--config
 
 Use `application.exclude` for path patterns you want to omit. Patterns follow Go's `filepath.Match` syntax and match paths relative to the source root. ModernPHP skips source-control metadata and rejects symlinks and common credential filenames. Prepare inputs before invoking the build and omit credential material from the application.
 
+## Choose a PHP version
+
+Set an exact version in your YAML config for a native FrankenPHP build.
+
+```yaml
+php:
+  version: '8.6.0'
+  zts: true
+extensions: [bcmath, ctype, filter, opcache, session, tokenizer]
+```
+
+- **8.5.13** is the default and supports the full extension catalog below. The existing `8.5` alias resolves to this exact version.
+- **8.6.0** is experimental. Its initial profile permits `bcmath`, `ctype`, `filter`, `opcache`, `session`, and `tokenizer`. Omit `extensions` to select this profile, or specify a subset. Its native CI job checks a locked build and the embedded fixture on Linux amd64.
+
+An unsupported version or extension combination fails during planning. Refresh the lockfile after switching versions. The upstream reference backend uses 8.5.13.
+
 ## Choose PHP extensions
 
 Set `extensions` in your YAML config to choose the native build profile.
@@ -31,7 +47,7 @@ Set `extensions` in your YAML config to choose the native build profile.
 extensions: [pdo_pgsql, redis, bcmath, zip]
 ```
 
-Omit the field for the default 14-extension profile or set `extensions: []` for the core PHP build. ModernPHP enables required dependencies such as PDO for `pdo_pgsql` and libxml for `dom` and `xml`. PHP core modules, including OPcache in PHP 8.5, may still be present. The manifest lists the requested and loaded extensions.
+On PHP 8.5.13, omit the field for the default 14-extension profile or set `extensions: []` for the core PHP build. ModernPHP enables required dependencies such as PDO for `pdo_pgsql` and libxml for `dom` and `xml`. PHP core modules, including OPcache in PHP 8.5, may still be present. The manifest lists the requested and loaded extensions.
 
 The catalog accepts `bcmath`, `calendar`, `ctype`, `curl`, `dom`, `exif`, `fileinfo`, `filter`, `ftp`, `iconv`, `intl`, `mbstring`, `opcache`, `openssl`, `pcntl`, `pdo`, `pdo_pgsql`, `posix`, `redis`, `session`, `shmop`, `sockets`, `sodium`, `sysvmsg`, `sysvsem`, `sysvshm`, `tokenizer`, `xml`, and `zip`. Unknown names fail during planning. Refresh the lockfile after changing the list.
 

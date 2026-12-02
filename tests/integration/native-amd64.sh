@@ -12,8 +12,21 @@ root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 
 cp modernphp.yaml "$root/modernphp.yaml"
-# Exercise a manually selected profile that includes both the default and additional modules.
-sed -i '/^extensions:/s/]$/, filter, session, tokenizer, bcmath, calendar, ctype, exif, fileinfo, ftp, iconv, posix, shmop, sysvmsg, sysvsem, sysvshm]/' "$root/modernphp.yaml"
+version=${2:-8.5.13}
+case "$version" in
+  8.5.13)
+    # Exercise a manually selected profile that includes both the default and additional modules.
+    sed -i '/^extensions:/s/]$/, filter, session, tokenizer, bcmath, calendar, ctype, exif, fileinfo, ftp, iconv, posix, shmop, sysvmsg, sysvsem, sysvshm]/' "$root/modernphp.yaml"
+    ;;
+  8.6.0)
+    sed -i "/^  version:/c\  version: '$version'" "$root/modernphp.yaml"
+    sed -i '/^extensions:/c\extensions: [bcmath, ctype, filter, opcache, session, tokenizer]' "$root/modernphp.yaml"
+    ;;
+  *)
+    echo "no native acceptance profile for PHP $version" >&2
+    exit 1
+    ;;
+esac
 mkdir -p "$root/fixtures"
 cp -R fixtures/php "$root/fixtures/php"
 export MODERNPHP_CACHE_DIR="$root/cache"
@@ -34,6 +47,17 @@ build() {
 
 build cold
 tests/integration/smoke.sh "$root/dist/app"
+python3 - "$root/dist/app/current/manifest.json" "$version" <<'PYVERIFY'
+import json
+import sys
+with open(sys.argv[1]) as manifest:
+    runtime = json.load(manifest)["runtime"]
+assert runtime["php"] == sys.argv[2], runtime
+assert runtime["zts"], runtime
+PYVERIFY
+if [ "$version" = "8.6.0" ]; then
+  exit 0
+fi
 build warm
 grep -q '^\[frankenphp\] cache hit' "$root/warm.log"
 if grep -q 'cache miss' "$root/warm.log"; then

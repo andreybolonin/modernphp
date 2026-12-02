@@ -9,7 +9,7 @@ import (
 )
 
 func TestPHPBootstrapDocker(t *testing.T) {
-	testRecipeDocker(t, PHPBootstrap())
+	testRecipeDocker(t, PHPBootstrap(phpReleases[DefaultPHPVersion]))
 }
 
 func TestZlibDocker(t *testing.T) {
@@ -99,7 +99,7 @@ func TestFrankenPHPBootstrapDocker(t *testing.T) {
 	}
 	const image = "docker.io/dunglas/frankenphp@sha256:38a1294ebf2f759573810eb0b347f680041a8bf69ff7bf2a504a1368083d5790"
 	const revision = "30c6bb778ebbb56d7dceb939993160210fba01b2"
-	php := PHPBootstrap()
+	php := PHPBootstrap(phpReleases[DefaultPHPVersion])
 	app, err := filepath.Abs("../../fixtures/php")
 	if err != nil {
 		t.Fatal(err)

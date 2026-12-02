@@ -184,7 +184,7 @@ func TestExecuteCancellationDiscardsCompletedCallback(t *testing.T) {
 }
 
 func TestProfileChangeInvalidatesOnlyDependentRecipes(t *testing.T) {
-	recipes, php, libraries, err := Profile(DefaultExtensions())
+	recipes, php, libraries, err := Profile(phpReleases[DefaultPHPVersion], DefaultExtensions())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func TestProfileChangeInvalidatesOnlyDependentRecipes(t *testing.T) {
 }
 
 func TestCustomExtensionProfile(t *testing.T) {
-	recipes, php, libraries, err := Profile([]string{"bcmath", "pdo_pgsql", "zip"})
+	recipes, php, libraries, err := Profile(phpReleases[DefaultPHPVersion], []string{"bcmath", "pdo_pgsql", "zip"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +242,7 @@ func TestCustomExtensionProfile(t *testing.T) {
 	if slices.Contains(args, "--with-openssl") {
 		t.Error("enabling libpq's OpenSSL library also enabled the unrequested PHP module")
 	}
-	if _, _, _, err := Profile([]string{"unknown"}); err == nil {
+	if _, _, _, err := Profile(phpReleases[DefaultPHPVersion], []string{"unknown"}); err == nil {
 		t.Fatal("unknown extension accepted")
 	}
 }
