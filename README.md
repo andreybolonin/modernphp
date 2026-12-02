@@ -23,6 +23,18 @@ The smoke script also needs Python 3.11 or newer. Each command accepts `--config
 
 Use `application.exclude` for path patterns you want to omit. Patterns follow Go's `filepath.Match` syntax and match paths relative to the source root. ModernPHP skips source-control metadata and rejects symlinks and common credential filenames. Prepare inputs before invoking the build and omit credential material from the application.
 
+## Choose PHP extensions
+
+Set `extensions` in your YAML config to choose the native build profile.
+
+```yaml
+extensions: [pdo_pgsql, redis, bcmath, zip]
+```
+
+Omit the field for the default 14-extension profile or set `extensions: []` for the core PHP build. ModernPHP enables required dependencies such as PDO for `pdo_pgsql` and libxml for `dom` and `xml`. PHP core modules, including OPcache in PHP 8.5, may still be present. The manifest lists the requested and loaded extensions.
+
+The catalog accepts `bcmath`, `calendar`, `ctype`, `curl`, `dom`, `exif`, `fileinfo`, `filter`, `ftp`, `iconv`, `intl`, `mbstring`, `opcache`, `openssl`, `pcntl`, `pdo`, `pdo_pgsql`, `posix`, `redis`, `session`, `shmop`, `sockets`, `sodium`, `sysvmsg`, `sysvsem`, `sysvshm`, `tokenizer`, `xml`, and `zip`. Unknown names fail during planning. Refresh the lockfile after changing the list.
+
 ## Lock native build inputs
 
 ```sh
@@ -65,7 +77,7 @@ The executable targets Linux amd64/glibc. Consult the manifest's ELF dependency 
 - **P0** Accepted on the local reference build. Native Linux amd64 benchmark comparisons remain part of P1 validation.
 - **P1** Build PHP ZTS and FrankenPHP through independent native recipes. Add dependency-level artifact caching and verify the 14-extension profile.
 - **P2** Lock and verify resolved build inputs, add offline cache retrieval and enable offline compilation.
-- **P3** Verify the supported platform matrix and publish SBOM, signatures and provenance.
+- **P3** Verify Linux amd64 and the configurable extension catalog. Publish SBOM, signatures and provenance.
 
 ## Verification
 

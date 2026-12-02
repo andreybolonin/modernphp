@@ -26,7 +26,7 @@ Existing embedding is not compilation of PHP to machine code or source protectio
 | P0 / 0.1 | Go CLI, Docker upstream backend, generic PHP fixture, manifest, smoke tests | 1–2 weeks |
 | P1 / 0.2 | Native Go executor, minimal DAG, independent PHP ZTS and FrankenPHP build, initial 14-extension profile, local dependency-level artifact cache | 3–6 weeks |
 | P2 / 0.3 | Lockfile, offline cache retrieval, cache hardening and offline compilation | 3–6 weeks |
-| P3 / 1.0 | Linux amd64/arm64 matrix, matrix-wide offline verification, SBOM, signing, production hardening | 4–8 weeks |
+| P3 / 1.0 | Linux amd64 offline verification, configurable extension catalog, SBOM, signing, production hardening | 4–8 weeks |
 | Later | macOS, Windows where upstream supports target, micro, remote cache, private registry | separately estimated |
 
 Estimates are planning assumptions, not commitments. Full StaticPHP feature parity is not a release criterion. PHP 8.6 must be treated as experimental until the selected upstream release and extension matrix support it. Use a pinned supported stable version for mandatory CI.
@@ -58,7 +58,7 @@ modernphp build --offline --locked
 
 `lock` explicitly resolves build dependencies. Locked builds reject changes to resolved PHP/FrankenPHP/StaticPHP revisions, extension selection, target, backend, recipes, patches, build flags, toolchain/image identity or dependency checksums. Verify input integrity; never silently update the lock. Application contents are excluded from the lockfile: their staged digest belongs in the manifest and final artifact cache key. Output paths and scheduling concurrency do not constitute lock drift unless they affect build semantics.
 
-P2 offline mode guarantees retrieval and publication of a verified cached artifact without network access; a miss fails explicitly. P2 also adds offline compilation from preloaded inputs. P3 extends that guarantee to the supported platform matrix. Later commands such as `inspect`, `extensions list` and `cache prune` are optional and must not be advertised before implementation.
+P2 offline mode guarantees retrieval and publication of a verified cached artifact without network access; a miss fails explicitly. P2 also adds offline compilation from preloaded inputs. P3 verifies that guarantee for Linux amd64 and the supported extension profiles. Later commands such as `inspect`, `extensions list` and `cache prune` are optional and must not be advertised before implementation.
 
 No run, serve, deploy, install or runtime-management commands.
 
@@ -239,7 +239,7 @@ Accept a prepared source directory and explicit inclusion/exclusion rules. Stage
 
 ## 13. Testing and acceptance
 
-Unit tests: config schema, lock drift, DAG ordering/cycles, cache keys, archive safety, cancellation, command arguments, redaction. Integration tests: real upstream container build, fixture application, verified extension list, invalid extension failure, failed build cleanup, concurrent cache writes. Use Linux native runners for mandatory amd64 and later arm64; emulation alone is insufficient for runtime claims.
+Unit tests: config schema, lock drift, DAG ordering/cycles, cache keys, archive safety, cancellation, command arguments, redaction. Integration tests: real upstream container build, fixture application, verified extension list, invalid extension failure, failed build cleanup, concurrent cache writes. Use native Linux amd64 runners for release acceptance.
 
 P0 acceptance:
 
@@ -278,9 +278,10 @@ P0 acceptance:
 - Preserve P1 independence and demonstrate granular cache reuse with measurable evidence and the same fixture as P0.
 - Verify cancellation and dependency-level cache invalidation for migrated recipes.
 
-### P3 acceptance — platform matrix
+### P3 acceptance — Linux amd64 and extension selection
 
-- Repeat P2 offline compilation and clean-runtime verification on each supported target, initially Linux amd64/arm64 where verified.
+- Repeat P2 offline compilation and clean-runtime verification on Linux amd64 with glibc. This is the only release target.
+- Accept an explicit YAML `extensions` list selected from the supported catalog. Resolve required modules and native libraries, and reject unknown selections with a diagnostic. Check the default profile, a custom profile, and added modules in native CI. Verify that changing the selection invalidates PHP and its dependents while allowing reuse of unchanged libraries.
 - Publish SBOM, licenses, signatures and provenance; document compatibility and reproducibility limitations.
 
 ### P0 exit gate and P1 implementation
@@ -293,7 +294,7 @@ Record the P0 baseline and an ADR for the native recipe order. P1 independence f
 
 The current P0 build has reportedly exceeded 30 minutes under amd64 emulation. This is an observation, not a completed benchmark. If compilation is progressing, allow the current reference build to finish. Preserve logs and intermediate artifacts (especially libphp) where the pinned backend permits safe reuse. Do not invest in optimizing the upstream wrapper. Record failures honestly; do not mark P0 accepted without a verified artifact.
 
-Use native Linux arm64 for local development on Apple Silicon where compatible; use a native Linux amd64 runner for the mandatory release profile. Arm64 development does not replace amd64 acceptance. Record host/target architecture, emulation, CPU/RAM limits, compiler jobs and cache state; compare like-for-like native builds, not emulated P0 against native P1.
+Use a native Linux amd64 runner for the release profile. Record host/target architecture, emulation, CPU/RAM limits, compiler jobs and cache state; compare like-for-like native builds, not emulated P0 against native P1.
 
 Indicative performance goals on a documented native runner (not release guarantees):
 
@@ -321,7 +322,7 @@ Extension and PHP-version changes may require full libphp recompilation. Report 
 
 - Working name ModernPHP; verify naming availability and choose project license before publishing.
 - Pin compatible PHP, FrankenPHP, StaticPHP and Go versions after checking release support; PHP 8.6 optional initially.
-- GNU Linux amd64 first; musl/arm64 after verified compatibility.
+- Linux amd64 with glibc is the sole release target.
 - Verify the specified 14-extension P1 profile and its transitive dependencies.
 - Confirm upstream embedding contract and static-linking license obligations with real build tests.
 

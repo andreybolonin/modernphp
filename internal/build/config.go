@@ -129,8 +129,6 @@ func LoadBackend(path, backend string) (Plan, error) {
 				return Plan{}, fmt.Errorf("unsupported P0 extension %q", name)
 			}
 		}
-	} else if !slices.Equal(cfg.Extensions, profileExtensions) && !slices.Equal(cfg.Extensions, bootstrapExtensions) {
-		return Plan{}, errors.New("native extensions must match the 14-extension profile or the filter/session/tokenizer bootstrap profile")
 	}
 	base, err := filepath.Abs(filepath.Dir(path))
 	if err != nil {

@@ -12,6 +12,8 @@ root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 
 cp modernphp.yaml "$root/modernphp.yaml"
+# Exercise a manually selected profile that includes both the default and additional modules.
+sed -i '/^extensions:/s/]$/, filter, session, tokenizer, bcmath, calendar, ctype, exif, fileinfo, ftp, iconv, posix, shmop, sysvmsg, sysvsem, sysvshm]/' "$root/modernphp.yaml"
 mkdir -p "$root/fixtures"
 cp -R fixtures/php "$root/fixtures/php"
 export MODERNPHP_CACHE_DIR="$root/cache"

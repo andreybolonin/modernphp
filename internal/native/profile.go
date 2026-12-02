@@ -1,63 +1,162 @@
 package native
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 )
 
 const dependencyRoot = "/opt/modernphp/deps/"
 
-func Profile() ([]Recipe, Recipe, []string) {
-	recipes := []Recipe{
-		Zlib(), Libzip(), openssl(), curl(), icu(), libpq(), libxml2(), oniguruma(), sodium(), redisSource(),
+func DefaultExtensions() []string {
+	return []string{"curl", "dom", "intl", "mbstring", "opcache", "openssl", "pcntl", "pdo", "pdo_pgsql", "redis", "sockets", "sodium", "xml", "zip"}
+}
+
+type extensionRecipe struct{ name, flag, library string }
+
+var extensionRecipes = []extensionRecipe{
+	{"openssl", "--with-openssl", "openssl"},
+	{"curl", "--with-curl", "curl"},
+	{"mbstring", "--enable-mbstring", "oniguruma"},
+	{"intl", "--enable-intl", "icu"},
+	{"pdo", "--enable-pdo", ""},
+	{"pdo_pgsql", "--with-pdo-pgsql", "libpq"},
+	{"redis", "--enable-redis", "redis-source"},
+	{"zip", "--with-zip", "libzip"},
+	{"sodium", "--with-sodium", "libsodium"},
+	{"dom", "--enable-dom", "libxml2"},
+	{"xml", "--enable-xml", "libxml2"},
+	{"pcntl", "--enable-pcntl", ""},
+	{"sockets", "--enable-sockets", ""},
+	{"opcache", "", ""},
+	{"filter", "--enable-filter", ""},
+	{"session", "--enable-session", ""},
+	{"tokenizer", "--enable-tokenizer", ""},
+	{"bcmath", "--enable-bcmath", ""},
+	{"calendar", "--enable-calendar", ""},
+	{"ctype", "--enable-ctype", ""},
+	{"exif", "--enable-exif", ""},
+	{"fileinfo", "--enable-fileinfo", ""},
+	{"ftp", "--enable-ftp", ""},
+	{"iconv", "--with-iconv", ""},
+	{"posix", "--enable-posix", ""},
+	{"shmop", "--enable-shmop", ""},
+	{"sysvmsg", "--enable-sysvmsg", ""},
+	{"sysvsem", "--enable-sysvsem", ""},
+	{"sysvshm", "--enable-sysvshm", ""},
+}
+
+func Profile(extensions []string) ([]Recipe, Recipe, []string, error) {
+	selections := make(map[string]bool, len(extensions))
+	for _, name := range extensions {
+		if !slices.ContainsFunc(extensionRecipes, func(ext extensionRecipe) bool { return ext.name == name }) {
+			return nil, Recipe{}, nil, fmt.Errorf("unsupported native extension %q", name)
+		}
+		selections[name] = true
 	}
-	var libraries []string
-	for _, recipe := range recipes {
-		if recipe.ID != "redis-source" {
-			libraries = append(libraries, recipe.ID)
+
+	// PDO_PGSQL requires PDO. DOM and XML both enable PHP's libxml module.
+	if selections["pdo_pgsql"] {
+		selections["pdo"] = true
+	}
+	registry := make(map[string]Recipe)
+	for _, recipe := range []Recipe{Zlib(), Libzip(), openssl(), curl(), icu(), libpq(), libxml2(), oniguruma(), sodium(), redisSource()} {
+		registry[recipe.ID] = recipe
+	}
+	required := make(map[string]bool)
+	var require func(string)
+	require = func(id string) {
+		if id == "" || required[id] {
+			return
+		}
+		required[id] = true
+		for _, dep := range registry[id].Dependencies {
+			require(dep)
 		}
 	}
-	slices.Sort(libraries)
+
 	php := PHPBootstrap()
 	php.ID = "php-profile"
-	php.Dependencies = append(slices.Clone(libraries), "redis-source")
-	php.Outputs = append(php.Outputs, "licenses/Zend.txt", "licenses/Redis.txt")
-	cfg := php.Commands[0]
-	cfg = append(cfg, "--disable-zend-signals", "--disable-zend-max-execution-timers", "--disable-opcache-jit",
-		"--with-openssl", "--with-curl", "--enable-mbstring", "--enable-intl", "--enable-pdo", "--with-pdo-pgsql",
-		"--enable-redis", "--with-zip", "--with-sodium", "--enable-dom", "--enable-xml", "--with-libxml", "--enable-pcntl", "--enable-sockets")
-	var pc []string
-	for _, id := range libraries {
-		pc = append(pc, dependencyRoot+id+"/lib/pkgconfig")
+	php.Outputs = append(php.Outputs, "licenses/Zend.txt")
+	cfg := slices.DeleteFunc(php.Commands[0], func(flag string) bool {
+		return flag == "--enable-filter" || flag == "--enable-session" || flag == "--enable-tokenizer"
+	})
+	cfg = append(cfg, "--disable-zend-signals", "--disable-zend-max-execution-timers", "--disable-opcache-jit")
+	for _, ext := range extensionRecipes {
+		if selections[ext.name] {
+			if ext.flag != "" {
+				cfg = append(cfg, ext.flag)
+			}
+			require(ext.library)
+		}
 	}
-	php.Commands = append([][]string{
-		{"cp", "-r", dependencyRoot + "redis-source", "ext/redis"},
-		// AC_CHECK_LIB places its fifth argument after the probe object.
-		// Keep libpq's static dependencies local to this check.
-		{"/bin/sh", "-ec", `grep -Fq 'PHP_CHECK_LIBRARY([pq], [PQencryptPasswordConn],' build/php.m4
-sed -i '/PHP_CHECK_LIBRARY(\[pq\], \[PQencryptPasswordConn\],/{s/PHP_CHECK_LIBRARY/AC_CHECK_LIB/;s/,,/, [:],/;}' build/php.m4
-# Keep providers after the static archives that need them. EXTRA_LIBS is
-# also recorded by php-config for the subsequent FrankenPHP link.
-grep -Fxq 'EXTRA_LIBS="$EXTRA_LIBS $DLIBS $LIBS"' configure.ac
-sed -i '/^EXTRA_LIBS="\$EXTRA_LIBS \$DLIBS \$LIBS"$/s/"$/ -lstdc++ -L\/opt\/modernphp\/deps\/zlib\/lib -lz"/' configure.ac`},
-		{"./buildconf", "--force"},
+	if required["libxml2"] {
+		cfg = append(cfg, "--with-libxml")
+	}
+	if selections["ftp"] && !selections["openssl"] {
+		cfg = append(cfg, "--without-ftp-ssl")
+	}
+
+	var ids []string
+	for id := range required {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	var recipes []Recipe
+	var libraries, pc, tail []string
+	for _, id := range ids {
+		recipes = append(recipes, registry[id])
+		if id != "redis-source" {
+			libraries = append(libraries, id)
+			pc = append(pc, dependencyRoot+id+"/lib/pkgconfig")
+		}
+	}
+	php.Dependencies = ids
+	if required["icu"] {
+		tail = append(tail, "-lstdc++")
+	}
+	if selections["zip"] {
+		tail = append(tail, "-L"+dependencyRoot+"zlib/lib", "-lz")
+	}
+
+	var commands [][]string
+	if selections["redis"] {
+		commands = append(commands, []string{"cp", "-r", dependencyRoot + "redis-source", "ext/redis"})
+	}
+	if selections["pdo_pgsql"] {
+		// AC_CHECK_LIB places the additional archives after the probe object.
+		commands = append(commands, []string{"/bin/sh", "-ec", `grep -Fq 'PHP_CHECK_LIBRARY([pq], [PQencryptPasswordConn],' build/php.m4
+sed -i '/PHP_CHECK_LIBRARY(\[pq\], \[PQencryptPasswordConn\],/{s/PHP_CHECK_LIBRARY/AC_CHECK_LIB/;s/,,/, [:],/;}' build/php.m4`})
+	}
+	if len(tail) != 0 {
+		// The providers must follow the static archives in PHP and php-config.
+		commands = append(commands, []string{"/bin/sh", "-ec", `grep -Fxq 'EXTRA_LIBS="$EXTRA_LIBS $DLIBS $LIBS"' configure.ac
+sed -i '/^EXTRA_LIBS="\$EXTRA_LIBS \$DLIBS \$LIBS"$/s|"$| '"$1"'"|' configure.ac`, "link-providers", strings.Join(tail, " ")})
+	}
+	commands = append(commands, []string{"./buildconf", "--force"},
 		append([]string{"env", "PKG_CONFIG=pkg-config --static", "PKG_CONFIG_PATH=" + strings.Join(pc, ":"),
 			"/bin/sh", "-c", `"$@" || {
 	status=$?
 	if test -f config.log; then cat config.log >&2; fi
 	exit "$status"
 }
-`, "configure-php"}, cfg...),
-	}, php.Commands[1:len(php.Commands)-1]...)
-	php.Commands = append(php.Commands,
-		[]string{"cp", "Zend/LICENSE", php.InstallPath + "/licenses/Zend.txt"},
-		[]string{"cp", "ext/redis/LICENSE", php.InstallPath + "/licenses/Redis.txt"},
-		[]string{php.InstallPath + "/bin/php", "-n", "-r",
-			`if (PHP_VERSION !== '8.5.13' || !PHP_ZTS) exit(1);
-foreach (explode(',', 'openssl,curl,mbstring,intl,pdo,pdo_pgsql,Zend OPcache,redis,zip,sodium,dom,xml,pcntl,sockets') as $name) {
- if (!extension_loaded($name)) { fwrite(STDERR, "missing $name\n"); exit(1); }
-}`})
-	return append(recipes, php), php, libraries
+`, "configure-php"}, cfg...))
+	php.Commands = append(commands, php.Commands[1:len(php.Commands)-1]...)
+	php.Commands = append(php.Commands, []string{"cp", "Zend/LICENSE", php.InstallPath + "/licenses/Zend.txt"})
+	if selections["redis"] {
+		php.Outputs = append(php.Outputs, "licenses/Redis.txt")
+		php.Commands = append(php.Commands, []string{"cp", "ext/redis/LICENSE", php.InstallPath + "/licenses/Redis.txt"})
+	}
+	probe := []string{php.InstallPath + "/bin/php", "-n", "-r",
+		`if (PHP_VERSION !== '8.5.13' || !PHP_ZTS) exit(1);
+foreach (array_slice($argv, 1) as $name) {
+ if (!extension_loaded($name === 'opcache' ? 'Zend OPcache' : $name)) {
+  fwrite(STDERR, "missing $name\n");
+  exit(1);
+ }
+}`, "--"}
+	php.Commands = append(php.Commands, append(probe, extensions...))
+	return append(recipes, php), php, libraries, nil
 }
 
 func library(id, version, source, sum, license string) Recipe {

@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -183,7 +184,10 @@ func TestExecuteCancellationDiscardsCompletedCallback(t *testing.T) {
 }
 
 func TestProfileChangeInvalidatesOnlyDependentRecipes(t *testing.T) {
-	recipes, php, libraries := Profile()
+	recipes, php, libraries, err := Profile(DefaultExtensions())
+	if err != nil {
+		t.Fatal(err)
+	}
 	recipes = append(recipes, FrankenPHP("pinned", "same-app", php.ID, libraries))
 	before, err := Plan(recipes, Environment{"linux/amd64/glibc", "pinned"})
 	if err != nil {
@@ -206,5 +210,39 @@ func TestProfileChangeInvalidatesOnlyDependentRecipes(t *testing.T) {
 		if (node.Key != after[i].Key) != invalidated[node.Recipe.ID] {
 			t.Errorf("unexpected invalidation result for %s", node.Recipe.ID)
 		}
+	}
+}
+
+func TestCustomExtensionProfile(t *testing.T) {
+	recipes, php, libraries, err := Profile([]string{"bcmath", "pdo_pgsql", "zip"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, recipe := range recipes {
+		switch recipe.ID {
+		case "libpq", "libzip", "openssl", "zlib", "php-profile":
+		default:
+			t.Fatalf("unexpected recipe in custom profile: %s", recipe.ID)
+		}
+	}
+	for _, dep := range []string{"libpq", "libzip", "openssl", "zlib"} {
+		if !slices.Contains(libraries, dep) {
+			t.Errorf("missing dependency %s", dep)
+		}
+	}
+	var args []string
+	for _, cmd := range php.Commands {
+		args = append(args, cmd...)
+	}
+	for _, flag := range []string{"--enable-bcmath", "--enable-pdo", "--with-pdo-pgsql", "--with-zip"} {
+		if !slices.Contains(args, flag) {
+			t.Errorf("missing configure flag %s", flag)
+		}
+	}
+	if slices.Contains(args, "--with-openssl") {
+		t.Error("enabling libpq's OpenSSL library also enabled the unrequested PHP module")
+	}
+	if _, _, _, err := Profile([]string{"unknown"}); err == nil {
+		t.Fatal("unknown extension accepted")
 	}
 }

@@ -14,14 +14,18 @@ import (
 )
 
 var bootstrapExtensions = []string{"filter", "session", "tokenizer"}
-var profileExtensions = []string{"curl", "dom", "intl", "mbstring", "opcache", "openssl", "pcntl", "pdo", "pdo_pgsql", "redis", "sockets", "sodium", "xml", "zip"}
+var profileExtensions = native.DefaultExtensions()
 
 func nativeNodes(plan Plan, appDigest string) ([]native.Node, string, error) {
 	php := native.PHPBootstrap()
 	recipes := []native.Recipe{php}
 	var dependencies []string
-	if slices.Equal(plan.Extensions, profileExtensions) {
-		recipes, php, dependencies = native.Profile()
+	if !slices.Equal(plan.Extensions, bootstrapExtensions) {
+		var err error
+		recipes, php, dependencies, err = native.Profile(plan.Extensions)
+		if err != nil {
+			return nil, "", err
+		}
 	}
 	recipes = append(recipes, native.FrankenPHP(frankenRevision, appDigest, php.ID, dependencies))
 	nodes, err := native.Plan(recipes, native.Environment{
