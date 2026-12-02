@@ -246,3 +246,19 @@ func TestCustomExtensionProfile(t *testing.T) {
 		t.Fatal("unknown extension accepted")
 	}
 }
+
+func TestPHPConfigurePICFlagDependsOnVersion(t *testing.T) {
+	for version, expected := range map[string]string{
+		DefaultPHPVersion: "--with-pic",
+		"8.6.0":           "--enable-pic",
+	} {
+		release, err := ResolvePHPVersion(version)
+		if err != nil {
+			t.Fatal(err)
+		}
+		flags := PHPBootstrap(release).Commands[0]
+		if !slices.Contains(flags, expected) {
+			t.Errorf("PHP %s configure is missing %s", version, expected)
+		}
+	}
+}
