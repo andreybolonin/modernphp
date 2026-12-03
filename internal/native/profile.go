@@ -166,13 +166,17 @@ sed -i '/PHP_CHECK_LIBRARY(\[pq\], \[PQencryptPasswordConn\],/{s/PHP_CHECK_LIBRA
 		commands = append(commands, []string{"/bin/sh", "-ec", `grep -Fxq 'EXTRA_LIBS="$EXTRA_LIBS $DLIBS $LIBS"' configure.ac
 sed -i '/^EXTRA_LIBS="\$EXTRA_LIBS \$DLIBS \$LIBS"$/s|"$| '"$1"'"|' configure.ac`, "link-providers", strings.Join(tail, " ")})
 	}
-	configureEnv := []string{"env", "PKG_CONFIG=pkg-config --static", "PKG_CONFIG_PATH=" + strings.Join(pc, ":")}
+	configureEnv := []string{"env", "PKG_CONFIG_PATH=" + strings.Join(pc, ":")}
 	if selections["imagick"] {
 		configureEnv = append(configureEnv, "ac_cv_func_omp_pause_resource_all=no")
 	}
 	commands = append(commands, []string{"./buildconf", "--force"},
 		append(append(configureEnv,
-			"/bin/sh", "-c", `"$@" || {
+			"/bin/sh", "-ec", `# AC_PATH_PROG preserves an absolute executable path.
+export PKG_CONFIG=/tmp/modernphp-pkg-config
+printf '%s\n' '#!/bin/sh' 'exec pkg-config --static "$@"' > "$PKG_CONFIG"
+chmod +x "$PKG_CONFIG"
+"$@" || {
 	status=$?
 	if test -f config.log; then cat config.log >&2; fi
 	exit "$status"
