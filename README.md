@@ -23,6 +23,8 @@ The smoke script also needs Python 3.11 or newer. Each command accepts `--config
 
 Use `application.exclude` for path patterns you want to omit. Patterns follow Go's `filepath.Match` syntax and match paths relative to the source root. ModernPHP skips source-control metadata and rejects symlinks and common credential filenames. Prepare inputs before invoking the build and omit credential material from the application.
 
+ModernPHP 1.0 supports FrankenPHP's built-in `php-server`, including automatic HTTPS with `--domain`. The built-in configuration obtains certificates as an ACME client. Caddy's `acme_server` handler issues certificates to other clients and is outside the 1.0 support scope. Leave it disabled in custom Caddy configurations.
+
 ## Choose a PHP version
 
 Set an exact version in your YAML config for a native FrankenPHP build.

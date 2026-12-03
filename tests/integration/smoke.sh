@@ -87,6 +87,15 @@ do {
     $php = @file_get_contents('http://127.0.0.1:8080/', false, $context);
     $asset = @file_get_contents('http://127.0.0.1:8080/hello.txt', false, $context);
     if ($php === getenv('EXPECTED_PHP') && $asset === "modernphp-static\n") {
+        $directoryContext = stream_context_create(['http' => ['timeout' => 1, 'ignore_errors' => true]]);
+        $directory = file_get_contents('http://127.0.0.1:8080/acme/local/directory', false, $directoryContext);
+        if ($directory === false) {
+            throw new RuntimeException('Could not check the default ACME directory route');
+        }
+        $acme = json_decode($directory, true);
+        if (isset($acme['newNonce'], $acme['newAccount'], $acme['newOrder'])) {
+            throw new RuntimeException('The built-in PHP server exposed an ACME directory');
+        }
         exit(0);
     }
     usleep(250000);
