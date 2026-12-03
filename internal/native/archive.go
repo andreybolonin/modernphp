@@ -8,10 +8,22 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 )
 
-func checkTar(file string) error {
+func sourceExtract(recipe Recipe, file string) []string {
+	args := []string{"tar", "--no-same-owner", "--strip-components=1"}
+	if len(recipe.SourceExcludes) > 0 {
+		args = append(args, "--anchored", "--no-wildcards")
+		for _, path := range recipe.SourceExcludes {
+			args = append(args, "--exclude="+path)
+		}
+	}
+	return append(args, "-xzf", file)
+}
+
+func checkTar(file string, excludes ...string) error {
 	f, err := os.Open(file)
 	if err != nil {
 		return err
@@ -48,6 +60,15 @@ func checkTar(file string) error {
 		if !fs.ValidPath(name) || name == "." || strings.ContainsRune(name, '\\') {
 			return fmt.Errorf("unsafe archive path %q", entry.Name)
 		}
+		const maxExpanded = 768 << 20
+		if entry.Size < 0 || entry.Size > maxExpanded-expanded || files >= 100_000 {
+			return errors.New("source archive exceeds extraction limits")
+		}
+		expanded += entry.Size
+		files++
+		if slices.Contains(excludes, name) && (entry.Typeflag == tar.TypeReg || entry.Typeflag == tar.TypeSymlink) {
+			continue
+		}
 		top, _, hasParent := strings.Cut(name, "/")
 		if root == "" {
 			root = top
@@ -60,14 +81,8 @@ func checkTar(file string) error {
 		default:
 			return fmt.Errorf("unsupported archive member %q", entry.Name)
 		}
-		const maxExpanded = 768 << 20
-		if entry.Size < 0 || entry.Size > maxExpanded-expanded || files >= 100_000 {
-			return errors.New("source archive exceeds extraction limits")
-		}
-		expanded += entry.Size
-		files++
 	}
-	if files == 0 {
+	if root == "" {
 		return errors.New("empty source archive")
 	}
 	return nil

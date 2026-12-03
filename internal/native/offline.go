@@ -30,7 +30,7 @@ func PrepareSource(ctx context.Context, root string, recipe Recipe) error {
 	if err != nil {
 		return err
 	}
-	return checkTar(filepath.Join(archive, "source.tar.gz"))
+	return checkTar(filepath.Join(archive, "source.tar.gz"), recipe.SourceExcludes...)
 }
 
 func CheckPreparedSource(root string, recipe Recipe) error {
@@ -38,7 +38,7 @@ func CheckPreparedSource(root string, recipe Recipe) error {
 	if err := verifySource(archive, recipe.SourceSHA256); err != nil {
 		return err
 	}
-	return checkTar(archive)
+	return checkTar(archive, recipe.SourceExcludes...)
 }
 
 // PrepareModules exports a file-based Go module proxy from the pinned Caddy
@@ -156,11 +156,11 @@ export GOPROXY=file:///modernphp-input/modules GOSUMDB=off GOMODCACHE=/tmp/moder
 			if err := verifySource(copied, node.Recipe.SourceSHA256); err != nil {
 				return err
 			}
-			if err := checkTar(copied); err != nil {
+			if err := checkTar(copied, node.Recipe.SourceExcludes...); err != nil {
 				return err
 			}
-			script.WriteString("mkdir -p /src\ncd /src\ntar --no-same-owner --strip-components=1 -xzf /modernphp-input/source/source.tar.gz\n")
-			for _, argv := range node.Recipe.Commands {
+			script.WriteString("mkdir -p /src\ncd /src\n")
+			for _, argv := range append([][]string{sourceExtract(node.Recipe, "/modernphp-input/source/source.tar.gz")}, node.Recipe.Commands...) {
 				for i, arg := range argv {
 					if i > 0 {
 						script.WriteByte(' ')

@@ -35,7 +35,7 @@ func ContainerBuilder(sources string, useDockerCache bool, log io.Writer) Builde
 		if err != nil {
 			return err
 		}
-		if err := checkTar(filepath.Join(archive, "source.tar.gz")); err != nil {
+		if err := checkTar(filepath.Join(archive, "source.tar.gz"), node.Recipe.SourceExcludes...); err != nil {
 			return err
 		}
 		if err := os.CopyFS(filepath.Join(dir, "input"), os.DirFS(archive)); err != nil {
@@ -46,7 +46,12 @@ func ContainerBuilder(sources string, useDockerCache bool, log io.Writer) Builde
 		}
 		var recipe strings.Builder
 		fmt.Fprintf(&recipe, "FROM %s AS build\nWORKDIR /src\nCOPY input/source.tar.gz /tmp/source.tar.gz\n", image)
-		recipe.WriteString("RUN [\"tar\",\"--no-same-owner\",\"--strip-components=1\",\"-xzf\",\"/tmp/source.tar.gz\"]\n")
+
+		extract, err := json.Marshal(sourceExtract(node.Recipe, "/tmp/source.tar.gz"))
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(&recipe, "RUN %s\n", extract)
 		for _, dep := range node.Recipe.Dependencies {
 			if err := os.CopyFS(filepath.Join(dir, "deps", dep), os.DirFS(deps[dep])); err != nil {
 				return err

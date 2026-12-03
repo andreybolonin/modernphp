@@ -33,6 +33,19 @@ var extensionRecipes = []extensionRecipe{
 	{"xml", "--enable-xml", "libxml2"},
 	{"pcntl", "--enable-pcntl", ""},
 	{"sockets", "--enable-sockets", ""},
+	{"sqlite3", "--with-sqlite3", "sqlite"},
+	{"pdo_sqlite", "--with-pdo-sqlite", "sqlite"},
+	{"simplexml", "--enable-simplexml", "libxml2"},
+	{"xmlreader", "--enable-xmlreader", "libxml2"},
+	{"xmlwriter", "--enable-xmlwriter", "libxml2"},
+	{"soap", "--enable-soap", "libxml2"},
+	{"apcu", "--enable-apcu", "apcu-source"},
+	{"memcached", "--enable-memcached", "memcached-source"},
+	{"mongodb", "--enable-mongodb", "mongodb-source"},
+	{"amqp", "--with-amqp", "amqp-source"},
+	{"grpc", "--enable-grpc", "grpc-source"},
+	{"protobuf", "--enable-protobuf", "protobuf-source"},
+	{"yaml", "--with-yaml=" + dependencyRoot + "libyaml", "yaml-source"},
 	{"opcache", "", ""},
 	{"filter", "--enable-filter", ""},
 	{"session", "--enable-session", ""},
@@ -63,12 +76,17 @@ func Profile(release PHPRelease, extensions []string) ([]Recipe, Recipe, []strin
 		selections[name] = true
 	}
 
-	// PDO_PGSQL requires PDO. DOM and XML both enable PHP's libxml module.
-	if selections["pdo_pgsql"] || selections["pdo_mysql"] {
+	// Enable the PHP modules required by PDO drivers and XMLReader.
+	if selections["pdo_pgsql"] || selections["pdo_mysql"] || selections["pdo_sqlite"] {
 		selections["pdo"] = true
 	}
+	if selections["xmlreader"] {
+		selections["dom"] = true
+	}
 	registry := make(map[string]Recipe)
-	for _, recipe := range []Recipe{Zlib(), Libzip(), openssl(), curl(), icu(), libpq(), libxml2(), oniguruma(), sodium(), redisSource(), png(), jpeg(), imageMagick(), imagickSource(), deepcloneSource()} {
+	recipesByName := []Recipe{Zlib(), Libzip(), openssl(), curl(), icu(), libpq(), libxml2(), oniguruma(), sodium(),
+		redisSource(), png(), jpeg(), imageMagick(), imagickSource(), deepcloneSource(), sqlite(), libmemcached(), rabbitMQ(), libyaml()}
+	for _, recipe := range append(recipesByName, extraExtensionSources()...) {
 		registry[recipe.ID] = recipe
 	}
 	required := make(map[string]bool)
@@ -112,6 +130,31 @@ func Profile(release PHPRelease, extensions []string) ([]Recipe, Recipe, []strin
 	if selections["imagick"] {
 		require("imagemagick")
 	}
+	if selections["memcached"] {
+		cfg = append(cfg, "--with-libmemcached-dir="+dependencyRoot+"libmemcached",
+			"--with-zlib-dir="+dependencyRoot+"zlib", "--disable-memcached-sasl")
+		if !selections["session"] {
+			cfg = append(cfg, "--disable-memcached-session")
+		}
+		require("libmemcached")
+		require("zlib")
+	}
+	if selections["mongodb"] {
+		cfg = append(cfg, "--with-mongodb-ssl=openssl", "--with-mongodb-zlib=system",
+			"--without-mongodb-system-libs", "--without-mongodb-snappy", "--without-mongodb-zstd",
+			"--without-mongodb-sasl", "--without-mongodb-client-side-encryption")
+		require("openssl")
+		require("zlib")
+	}
+	if selections["amqp"] {
+		require("librabbitmq")
+	}
+	if selections["grpc"] {
+		require("zlib")
+	}
+	if selections["yaml"] {
+		require("libyaml")
+	}
 	if required["libxml2"] {
 		cfg = append(cfg, "--with-libxml")
 	}
@@ -134,23 +177,32 @@ func Profile(release PHPRelease, extensions []string) ([]Recipe, Recipe, []strin
 		}
 	}
 	php.Dependencies = ids
-	if required["icu"] {
-		tail = append(tail, "-lstdc++")
-	}
 	if selections["imagick"] {
 		tail = append(tail, "-L"+dependencyRoot+"imagemagick/lib", "-lMagickWand-7.Q16", "-lMagickCore-7.Q16", "-pthread", "-ldl", "-lm")
 	}
 	if selections["gd"] || selections["imagick"] {
 		tail = append(tail, "-L"+dependencyRoot+"libpng/lib", "-lpng16", "-L"+dependencyRoot+"libjpeg/lib", "-ljpeg")
 	}
+	if selections["memcached"] {
+		tail = append(tail, "-L"+dependencyRoot+"libmemcached/lib", "-lmemcachedutil", "-lmemcached", "-lhashkit", "-lp9y")
+	}
+	if selections["amqp"] {
+		tail = append(tail, "-L"+dependencyRoot+"librabbitmq/lib", "-lrabbitmq")
+	}
+	if selections["amqp"] || selections["mongodb"] {
+		tail = append(tail, "-L"+dependencyRoot+"openssl/lib", "-lssl", "-lcrypto")
+	}
+	if required["icu"] || selections["memcached"] || selections["grpc"] {
+		tail = append(tail, "-lstdc++")
+	}
 	if required["zlib"] {
 		tail = append(tail, "-L"+dependencyRoot+"zlib/lib", "-lz")
 	}
 
 	var commands [][]string
-	for _, extension := range []string{"redis", "imagick", "deepclone"} {
-		if selections[extension] {
-			commands = append(commands, []string{"cp", "-r", dependencyRoot + extension + "-source", "ext/" + extension})
+	for _, id := range ids {
+		if extension, ok := strings.CutSuffix(id, "-source"); ok {
+			commands = append(commands, []string{"cp", "-r", dependencyRoot + id, "ext/" + extension})
 		}
 	}
 	if selections["imagick"] {
@@ -190,15 +242,25 @@ chmod +x "$PKG_CONFIG"
 		php.Outputs = append(php.Outputs, "licenses/Zend.txt")
 		php.Commands = append(php.Commands, []string{"cp", "Zend/LICENSE", php.InstallPath + "/licenses/Zend.txt"})
 	}
-	for _, extension := range []struct{ name, license string }{
-		{"imagick", "Imagick.txt"},
-		{"redis", "Redis.txt"},
-		{"deepclone", "DeepClone.txt"},
+	for _, license := range []struct{ extension, input, output string }{
+		{"amqp", "LICENSE", "AMQP.txt"},
+		{"apcu", "LICENSE", "APCu.txt"},
+		{"apcu", "NOTICE", "APCu-NOTICE.txt"},
+		{"deepclone", "LICENSE", "DeepClone.txt"},
+		{"grpc", "LICENSE", "gRPC.txt"},
+		{"imagick", "LICENSE", "Imagick.txt"},
+		{"memcached", "LICENSE", "Memcached.txt"},
+		{"memcached", "fastlz/LICENSE", "Memcached-FastLZ.txt"},
+		{"mongodb", "LICENSE", "MongoDB.txt"},
+		{"mongodb", "THIRD_PARTY_NOTICES", "MongoDB-THIRD_PARTY_NOTICES.txt"},
+		{"protobuf", "LICENSE", "Protobuf.txt"},
+		{"redis", "LICENSE", "Redis.txt"},
+		{"yaml", "LICENSE", "YAML.txt"},
 	} {
-		if selections[extension.name] {
-			output := "licenses/" + extension.license
+		if selections[license.extension] {
+			output := "licenses/" + license.output
 			php.Outputs = append(php.Outputs, output)
-			php.Commands = append(php.Commands, []string{"cp", "ext/" + extension.name + "/LICENSE", php.InstallPath + "/" + output})
+			php.Commands = append(php.Commands, []string{"cp", "ext/" + license.extension + "/" + license.input, php.InstallPath + "/" + output})
 		}
 	}
 	probe := []string{php.InstallPath + "/bin/php", "-n", "-r",

@@ -81,6 +81,50 @@ if (extension_loaded('gd') && extension_loaded('imagick')) {
     }
 }
 
+if (extension_loaded('sqlite3') && (new SQLite3(':memory:'))->querySingle('SELECT 42') !== 42) {
+    throw new RuntimeException('SQLite3 query failed');
+}
+if (extension_loaded('pdo_sqlite') && (new PDO('sqlite::memory:'))->query('SELECT 42')->fetchColumn() !== 42) {
+    throw new RuntimeException('PDO SQLite query failed');
+}
+
+$xml = '<value>42</value>';
+if (extension_loaded('simplexml') && (string) simplexml_load_string($xml) !== '42') {
+    throw new RuntimeException('SimpleXML could not parse the document');
+}
+if (extension_loaded('xmlreader')) {
+    $reader = new XMLReader();
+    if (!$reader->XML($xml) || !$reader->read() || $reader->readString() !== '42') {
+        throw new RuntimeException('XMLReader could not parse the document');
+    }
+}
+if (extension_loaded('xmlwriter')) {
+    $writer = new XMLWriter();
+    $writer->openMemory();
+    $writer->writeElement('value', '42');
+    if ($writer->outputMemory() !== $xml) {
+        throw new RuntimeException('XMLWriter could not write the document');
+    }
+}
+if (extension_loaded('yaml') && yaml_parse("value: 42\n") !== ['value' => 42]) {
+    throw new RuntimeException('YAML parse failed');
+}
+foreach ([
+    'soap' => SoapServer::class,
+    'memcached' => Memcached::class,
+    'mongodb' => MongoDB\BSON\ObjectId::class,
+    'amqp' => AMQPConnection::class,
+    'grpc' => Grpc\Channel::class,
+    'protobuf' => Google\Protobuf\Internal\Message::class,
+] as $extension => $class) {
+    if (extension_loaded($extension) && !class_exists($class, false)) {
+        throw new RuntimeException("$extension did not register $class");
+    }
+}
+if (extension_loaded('apcu') && !function_exists('apcu_store')) {
+    throw new RuntimeException('APCu did not register apcu_store');
+}
+
 $deadline = microtime(true) + 30;
 $context = stream_context_create(['http' => ['timeout' => 1]]);
 do {

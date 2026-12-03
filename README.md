@@ -51,9 +51,11 @@ extensions: [pdo_pgsql, redis, bcmath, zip]
 
 On PHP 8.5.13, omit the field for the default 14-extension profile or set `extensions: []` for the core PHP build. ModernPHP enables required dependencies such as PDO for `pdo_pgsql` and libxml for `dom` and `xml`. PHP core modules, including OPcache in PHP 8.5, may still be present. The manifest lists the requested and loaded extensions.
 
-The catalog accepts `bcmath`, `calendar`, `ctype`, `curl`, `deepclone`, `dom`, `exif`, `fileinfo`, `filter`, `ftp`, `gd`, `iconv`, `imagick`, `intl`, `mbstring`, `mysqli`, `opcache`, `openssl`, `pcntl`, `pdo`, `pdo_mysql`, `pdo_pgsql`, `posix`, `redis`, `session`, `shmop`, `sockets`, `sodium`, `sysvmsg`, `sysvsem`, `sysvshm`, `tokenizer`, `xml`, and `zip`. Unknown names fail during planning. Refresh the lockfile after changing the list.
+The catalog accepts `amqp`, `apcu`, `bcmath`, `calendar`, `ctype`, `curl`, `deepclone`, `dom`, `exif`, `fileinfo`, `filter`, `ftp`, `gd`, `grpc`, `iconv`, `imagick`, `intl`, `mbstring`, `memcached`, `mongodb`, `mysqli`, `opcache`, `openssl`, `pcntl`, `pdo`, `pdo_mysql`, `pdo_pgsql`, `pdo_sqlite`, `posix`, `protobuf`, `redis`, `session`, `shmop`, `simplexml`, `soap`, `sockets`, `sodium`, `sqlite3`, `sysvmsg`, `sysvsem`, `sysvshm`, `tokenizer`, `xml`, `xmlreader`, `xmlwriter`, `yaml`, and `zip`. Unknown names fail during planning. Refresh the lockfile after changing the list.
 
-Select both `redis` and `session` to enable Redis-backed PHP sessions.
+Select `session` alongside `redis` or `memcached` to enable the corresponding PHP session handler. The Memcached profile uses bundled FastLZ and zlib compression. The MongoDB profile uses OpenSSL TLS and zlib compression. MongoDB client-side field-level encryption and Memcached SASL are outside these profiles.
+
+Select `sqlite3`, `pdo_sqlite`, or both. `pdo_sqlite` enables PDO, and `xmlreader` enables DOM. SQLite is built with runtime loading of external SQLite extensions disabled.
 
 For MySQL, select `mysqli`, `pdo_mysql`, or both. These use the bundled mysqlnd driver with TLS support. For image processing, `gd` uses bundled libgd with PNG and JPEG support. `imagick` uses a static ImageMagick build with PNG and JPEG delegates. These additions target PHP 8.5.13 and are pending a native CI run.
 

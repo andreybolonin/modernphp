@@ -8,6 +8,36 @@ import (
 	"testing"
 )
 
+func TestCheckTarWithSourceExclusions(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "source.tar.gz")
+	f, err := os.Create(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	z := gzip.NewWriter(f)
+	w := tar.NewWriter(z)
+	for _, entry := range []*tar.Header{
+		{Name: "package.xml", Typeflag: tar.TypeReg},
+		{Name: "source/COPYING", Typeflag: tar.TypeSymlink, Linkname: "LICENSE"},
+		{Name: "source/LICENSE", Typeflag: tar.TypeReg},
+	} {
+		if err := w.WriteHeader(entry); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, close := range []func() error{w.Close, z.Close, f.Close} {
+		if err := close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := checkTar(file, "package.xml", "source/COPYING"); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkTar(file, "package.xml"); err == nil {
+		t.Fatal("accepted a symlink outside the exclusions")
+	}
+}
+
 func TestCheckTar(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

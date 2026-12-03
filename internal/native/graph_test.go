@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -277,6 +278,19 @@ func TestExtensionDependencies(t *testing.T) {
 		{"pdo_mysql", []string{"openssl", "zlib"}, []string{"--enable-pdo", "--with-pdo-mysql=mysqlnd"}},
 		{"gd", []string{"libjpeg", "libpng", "zlib"}, []string{"--enable-gd", "--with-jpeg"}},
 		{"imagick", []string{"imagemagick", "imagick-source", "libjpeg", "libpng", "zlib"}, []string{"--with-imagick=" + dependencyRoot + "imagemagick"}},
+		{"sqlite3", []string{"sqlite"}, []string{"--with-sqlite3"}},
+		{"pdo_sqlite", []string{"sqlite"}, []string{"--enable-pdo", "--with-pdo-sqlite"}},
+		{"simplexml", []string{"libxml2"}, []string{"--enable-simplexml", "--with-libxml"}},
+		{"xmlreader", []string{"libxml2"}, []string{"--enable-xmlreader", "--enable-dom", "--with-libxml"}},
+		{"xmlwriter", []string{"libxml2"}, []string{"--enable-xmlwriter", "--with-libxml"}},
+		{"soap", []string{"libxml2"}, []string{"--enable-soap", "--with-libxml"}},
+		{"apcu", []string{"apcu-source"}, []string{"--enable-apcu"}},
+		{"memcached", []string{"libmemcached", "memcached-source", "zlib"}, []string{"--enable-memcached", "--disable-memcached-session"}},
+		{"mongodb", []string{"mongodb-source", "openssl", "zlib"}, []string{"--enable-mongodb", "--with-mongodb-ssl=openssl"}},
+		{"amqp", []string{"amqp-source", "librabbitmq", "openssl"}, []string{"--with-amqp"}},
+		{"grpc", []string{"grpc-source", "zlib"}, []string{"--enable-grpc"}},
+		{"protobuf", []string{"protobuf-source"}, []string{"--enable-protobuf"}},
+		{"yaml", []string{"libyaml", "yaml-source"}, []string{"--with-yaml=" + dependencyRoot + "libyaml"}},
 	} {
 		t.Run(tc.extension, func(t *testing.T) {
 			_, php, link, err := Profile(release, []string{tc.extension})
@@ -286,7 +300,7 @@ func TestExtensionDependencies(t *testing.T) {
 			if !slices.Equal(php.Dependencies, tc.deps) {
 				t.Fatalf("got dependencies %v, want %v", php.Dependencies, tc.deps)
 			}
-			if slices.Contains(link, "imagick-source") || slices.Contains(link, "deepclone-source") || slices.Contains(link, "redis-source") {
+			if slices.ContainsFunc(link, func(id string) bool { return strings.HasSuffix(id, "-source") }) {
 				t.Fatal("extension sources leaked into the link inputs")
 			}
 			for _, flag := range tc.flags {

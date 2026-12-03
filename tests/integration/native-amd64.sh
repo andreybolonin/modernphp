@@ -17,6 +17,7 @@ case "$version" in
   8.5.13)
     # Exercise a manually selected profile that includes both the default and additional modules.
     sed -i '/^extensions:/s/]$/, filter, session, tokenizer, bcmath, calendar, ctype, exif, fileinfo, ftp, iconv, posix, shmop, sysvmsg, sysvsem, sysvshm, mysqli, pdo_mysql, gd, imagick, deepclone]/' "$root/modernphp.yaml"
+    cp "$root/modernphp.yaml" "$root/expanded.yaml"
     ;;
   8.6.0)
     sed -i "/^  version:/c\  version: '$version'" "$root/modernphp.yaml"
@@ -47,12 +48,6 @@ build() {
 
 build cold
 tests/integration/smoke.sh "$root/dist/app"
-if [ "$version" = "8.5.13" ] && [ -n "${MODERNPHP_SCAN_INPUT_DIR:-}" ]; then
-  # Capture the verified expanded profile before later builds change current.
-  bundle="$root/dist/app/$(readlink "$root/dist/app/current")"
-  mkdir -p "$MODERNPHP_SCAN_INPUT_DIR"
-  cp "$bundle/sbom.cdx.json" "$bundle/manifest.json" "$MODERNPHP_SCAN_INPUT_DIR/"
-fi
 python3 - "$root/dist/app/current/manifest.json" "$version" <<'PYVERIFY'
 import json
 import sys
@@ -173,5 +168,23 @@ expected = {
 assert set(manifest["requested_extensions"]) == expected, manifest
 loaded = manifest["runtime"]["extensions"].keys()
 assert expected <= loaded, loaded
-assert not loaded & {"calendar", "deepclone", "gd", "imagick", "mysqli", "pdo_mysql"}, loaded
+assert not loaded & {
+    "amqp", "apcu", "calendar", "deepclone", "gd", "grpc", "imagick", "memcached",
+    "mongodb", "mysqli", "pdo_mysql", "pdo_sqlite", "protobuf", "simplexml",
+    "soap", "sqlite3", "xmlreader", "xmlwriter", "yaml",
+}, loaded
 PYDEFAULT
+
+
+# Build the full catalog together once to catch static-link conflicts.
+# The expanded profile above covers repeated clean offline builds.
+cp "$root/expanded.yaml" "$root/modernphp.yaml"
+sed -i '/^extensions:/s/]$/, sqlite3, pdo_sqlite, simplexml, xmlreader, xmlwriter, soap, apcu, memcached, mongodb, amqp, grpc, protobuf, yaml]/' "$root/modernphp.yaml"
+"$cli" lock --config "$root/modernphp.yaml"
+build extension-catalog
+MODERNPHP_EXPECTED_PHP=modernphp-updated tests/integration/smoke.sh "$root/dist/app"
+if [ -n "${MODERNPHP_SCAN_INPUT_DIR:-}" ]; then
+  bundle="$root/dist/app/$(readlink "$root/dist/app/current")"
+  mkdir -p "$MODERNPHP_SCAN_INPUT_DIR"
+  cp "$bundle/sbom.cdx.json" "$bundle/manifest.json" "$MODERNPHP_SCAN_INPUT_DIR/"
+fi
