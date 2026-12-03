@@ -287,7 +287,7 @@ func TestExtensionDependencies(t *testing.T) {
 		{"apcu", []string{"apcu-source"}, []string{"--enable-apcu"}},
 		{"memcached", []string{"libmemcached", "memcached-source", "zlib"}, []string{"--enable-memcached", "--disable-memcached-session"}},
 		{"mongodb", []string{"mongodb-source", "openssl", "zlib"}, []string{"--enable-mongodb", "--with-mongodb-ssl=openssl"}},
-		{"amqp", []string{"amqp-source", "librabbitmq", "openssl"}, []string{"--with-amqp"}},
+		{"amqp", []string{"amqp-source", "librabbitmq", "openssl"}, []string{"--with-amqp", "--with-librabbitmq-dir"}},
 		{"grpc", []string{"grpc-source", "zlib"}, []string{"--enable-grpc"}},
 		{"protobuf", []string{"protobuf-source"}, []string{"--enable-protobuf"}},
 		{"yaml", []string{"libyaml", "yaml-source"}, []string{"--with-yaml=" + dependencyRoot + "libyaml"}},

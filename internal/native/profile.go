@@ -147,6 +147,8 @@ func Profile(release PHPRelease, extensions []string) ([]Recipe, Recipe, []strin
 		require("zlib")
 	}
 	if selections["amqp"] {
+		// --disable-all also clears AMQP's default for its pkg-config lookup.
+		cfg = append(cfg, "--with-librabbitmq-dir")
 		require("librabbitmq")
 	}
 	if selections["grpc"] {
