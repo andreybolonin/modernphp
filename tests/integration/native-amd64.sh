@@ -131,3 +131,41 @@ report_reproducibility
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   report_reproducibility >>"$GITHUB_STEP_SUMMARY"
 fi
+
+# Switch from the expanded profile to the implicit default with the same app
+# and compiled-result cache. The existing lock must reject the change.
+sed -i '/^extensions:/d' "$root/modernphp.yaml"
+previous=$(readlink "$root/dist/app/current")
+if "$cli" build --locked --backend=native --config "$root/modernphp.yaml" >"$root/extension-lock.log" 2>&1; then
+  echo "locked build accepted a changed extension profile" >&2
+  exit 1
+fi
+grep -q 'lockfile.*drift' "$root/extension-lock.log" || { cat "$root/extension-lock.log"; exit 1; }
+test "$(readlink "$root/dist/app/current")" = "$previous"
+
+"$cli" lock --config "$root/modernphp.yaml"
+build default-profile
+grep -q '^\[php-profile\] cache miss' "$root/default-profile.log"
+grep -q '^\[frankenphp\] cache miss' "$root/default-profile.log"
+grep -q '^\[libpq\] cache hit' "$root/default-profile.log"
+grep -q '^\[redis-source\] cache hit' "$root/default-profile.log"
+if [ "$(grep -c 'cache miss' "$root/default-profile.log")" -ne 2 ]; then
+  echo "changing extensions rebuilt an unchanged dependency" >&2
+  exit 1
+fi
+MODERNPHP_EXPECTED_PHP=modernphp-updated tests/integration/smoke.sh "$root/dist/app"
+python3 - "$root/dist/app/current/manifest.json" <<'PYDEFAULT'
+import json
+import sys
+
+with open(sys.argv[1]) as manifest_file:
+    manifest = json.load(manifest_file)
+expected = {
+    "curl", "dom", "intl", "mbstring", "opcache", "openssl", "pcntl",
+    "pdo", "pdo_pgsql", "redis", "sockets", "sodium", "xml", "zip",
+}
+assert set(manifest["requested_extensions"]) == expected, manifest
+loaded = manifest["runtime"]["extensions"].keys()
+assert expected <= loaded, loaded
+assert not loaded & {"calendar", "deepclone", "gd", "imagick", "mysqli", "pdo_mysql"}, loaded
+PYDEFAULT
