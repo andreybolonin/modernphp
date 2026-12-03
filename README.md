@@ -95,6 +95,28 @@ Linux amd64 CI scans the expanded PHP 8.5.13 profile with Grype and uploads `gry
 
 The executable targets Linux amd64/glibc. Consult the manifest's ELF dependency list and verify the actual runtime image before distribution. The [upstream ADR](docs/adr/0001-upstream-backend.md) describes online inputs and license coverage.
 
+### Verify a GitHub release
+
+A release tag such as `v1.0.0-rc.1` runs the Linux amd64 release workflow. The build prepares pinned inputs, compiles the PHP 8.5.13 profile offline, and runs CLI and HTTP smoke tests. A separate job signs the archive digest in a Sigstore SLSA provenance bundle, verifies the attestation against the tag and commit, and creates a GitHub release draft for review.
+
+Download `modernphp-linux-amd64.tar.gz`, `SHA256SUMS`, and `provenance.sigstore.json` from the same release. Set `tag` to the release tag you downloaded, then verify the archive before extraction.
+
+```sh
+tag=v1.0.0-rc.1
+repo=andreybolonin/modernphp
+sha256sum --check SHA256SUMS
+gh attestation verify modernphp-linux-amd64.tar.gz \
+  --bundle provenance.sigstore.json --repo "$repo" \
+  --signer-workflow "$repo/.github/workflows/release.yml" \
+  --source-ref "refs/tags/$tag"
+tar -xzf modernphp-linux-amd64.tar.gz
+cd modernphp-linux-amd64
+sha256sum --check SHA256SUMS
+./modernphp --help
+```
+
+The archive includes the ModernPHP CLI, its license, and the locked example configuration and source. The `example/` directory contains the verified FrankenPHP executable, its manifest, SBOM, and license files.
+
 ## Roadmap
 
 - **P0** Accepted on the local reference build. Native Linux amd64 benchmark comparisons remain part of P1 validation.

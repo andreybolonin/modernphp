@@ -1,0 +1,107 @@
+name: ModernPHP release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Validate release tag and runner
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]
+          test "$(uname -m)" = x86_64
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: '1.27.4'
+      - name: Build and verify the release profile
+        env:
+          MODERNPHP_CACHE_DIR: ${{ runner.temp }}/modernphp-release-cache
+        run: |
+          go vet ./...
+          go test -race ./...
+          CGO_ENABLED=0 go build -trimpath -o modernphp ./cmd/modernphp
+          ./modernphp --help
+          ./modernphp lock
+          ./modernphp prepare --locked
+          sudo unshare --net -- runuser -u "$(id -un)" -- env PATH="$PATH" \
+            MODERNPHP_CACHE_DIR="$MODERNPHP_CACHE_DIR" ./modernphp build --offline --locked --compile
+          tests/integration/smoke.sh dist/app
+      - name: Pack the CLI and verified example
+        run: |
+          bundle="dist/app/$(readlink dist/app/current)"
+          staging="$RUNNER_TEMP/modernphp-linux-amd64"
+          out="$RUNNER_TEMP/modernphp-release"
+          mkdir -p "$staging/example" "$staging/fixtures" "$out"
+          install -m 0755 modernphp "$staging/modernphp"
+          cp LICENSE modernphp.yaml modernphp.lock "$staging/"
+          cp -R fixtures/php "$staging/fixtures/"
+          cp -R "$bundle/app" "$bundle/manifest.json" "$bundle/sbom.cdx.json" "$bundle/licenses" "$staging/example/"
+          (
+            cd "$staging"
+            sha256sum modernphp example/app > SHA256SUMS
+          )
+          source_epoch=$(git show -s --format=%ct "$GITHUB_SHA")
+          tar --sort=name --mtime="@$source_epoch" --owner=0 --group=0 --numeric-owner \
+            -C "$RUNNER_TEMP" -cf - modernphp-linux-amd64 \
+            | gzip -n > "$out/modernphp-linux-amd64.tar.gz"
+          (
+            cd "$out"
+            sha256sum modernphp-linux-amd64.tar.gz > SHA256SUMS
+          )
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: modernphp-release-unsigned
+          path: ${{ runner.temp }}/modernphp-release/
+          if-no-files-found: error
+
+  sign-and-stage:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: modernphp-release-unsigned
+          path: release
+      - name: Verify the archive checksum
+        working-directory: release
+        run: sha256sum --check SHA256SUMS
+      - name: Sign SLSA build provenance
+        id: provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release/modernphp-linux-amd64.tar.gz
+      - name: Verify signed provenance and create the release draft
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROVENANCE_BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+        run: |
+          cp "$PROVENANCE_BUNDLE" provenance.sigstore.json
+          gh attestation verify modernphp-linux-amd64.tar.gz \
+            --bundle provenance.sigstore.json --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+            --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA"
+          options=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            options+=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" modernphp-linux-amd64.tar.gz SHA256SUMS provenance.sigstore.json \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --draft "${options[@]}" \
+            --title "ModernPHP $GITHUB_REF_NAME" --notes "Linux amd64 (glibc) release bundle."
