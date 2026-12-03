@@ -97,6 +97,9 @@ func Profile(release PHPRelease, extensions []string) ([]Recipe, Recipe, []strin
 			require(ext.library)
 		}
 	}
+	if selections["redis"] && !selections["session"] {
+		cfg = append(cfg, "--disable-redis-session")
+	}
 	if selections["mysqli"] || selections["pdo_mysql"] {
 		cfg = append(cfg, "--enable-mysqlnd", "--with-mysqlnd-ssl")
 		require("openssl")

@@ -271,7 +271,7 @@ func TestExtensionDependencies(t *testing.T) {
 		flags     []string
 	}{
 		{"deepclone", []string{"deepclone-source"}, []string{"--enable-deepclone"}},
-		{"redis", []string{"redis-source"}, []string{"--enable-redis"}},
+		{"redis", []string{"redis-source"}, []string{"--enable-redis", "--disable-redis-session"}},
 		{"calendar", nil, []string{"--enable-calendar"}},
 		{"mysqli", []string{"openssl", "zlib"}, []string{"--with-mysqli=mysqlnd", "--with-mysqlnd-ssl"}},
 		{"pdo_mysql", []string{"openssl", "zlib"}, []string{"--enable-pdo", "--with-pdo-mysql=mysqlnd"}},
