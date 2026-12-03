@@ -47,6 +47,12 @@ build() {
 
 build cold
 tests/integration/smoke.sh "$root/dist/app"
+if [ "$version" = "8.5.13" ] && [ -n "${MODERNPHP_SCAN_INPUT_DIR:-}" ]; then
+  # Capture the verified expanded profile before later builds change current.
+  bundle="$root/dist/app/$(readlink "$root/dist/app/current")"
+  mkdir -p "$MODERNPHP_SCAN_INPUT_DIR"
+  cp "$bundle/sbom.cdx.json" "$bundle/manifest.json" "$MODERNPHP_SCAN_INPUT_DIR/"
+fi
 python3 - "$root/dist/app/current/manifest.json" "$version" <<'PYVERIFY'
 import json
 import sys

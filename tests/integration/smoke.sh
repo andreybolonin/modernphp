@@ -18,6 +18,19 @@ assert hashlib.file_digest((bundle / "app").open("rb"), "sha256").hexdigest() ==
 assert set(manifest["requested_extensions"]) <= manifest["runtime"]["extensions"].keys()
 assert manifest["runtime"]["zts"] is True
 assert (bundle / "licenses" / "FrankenPHP.txt").is_file()
+if manifest["backend"] == "native":
+    sbom = json.loads((bundle / "sbom.cdx.json").read_text())
+    assert sbom["bomFormat"] == "CycloneDX" and sbom["specVersion"] == "1.6"
+    root = sbom["metadata"]["component"]
+    assert root["version"] == manifest["frankenphp_revision"]
+    assert {"alg": "SHA-256", "content": manifest["binary_sha256"]} in root["hashes"]
+    components = {component["bom-ref"]: component for component in sbom["components"]}
+    assert len(components) == len(sbom["components"])
+    assert any(ref.startswith("pkg:golang/github.com/caddyserver/caddy/") for ref in components)
+    if "imagick" in manifest["requested_extensions"]:
+        assert {"native:imagick-source", "native:imagemagick", "native:libjpeg", "native:libpng"} <= components.keys()
+    else:
+        assert not {"native:imagick-source", "native:imagemagick"} & components.keys()
 PY
 docker run --rm -i --platform linux/amd64 --network none --user 65534:65534   -e XDG_DATA_HOME=/tmp/data -e XDG_CONFIG_HOME=/tmp/config -e "EXPECTED_PHP=$expected_php"   -v "$bundle/app:/modernphp:ro" "$image" sh -eu -c '
     /modernphp php-cli public/index.php > /tmp/php-output

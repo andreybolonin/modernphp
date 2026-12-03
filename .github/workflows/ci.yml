@@ -27,3 +27,28 @@ jobs:
           ./modernphp validate
           ./modernphp plan --json
       - run: tests/integration/native-amd64.sh ./modernphp "${{ matrix.php }}"
+        env:
+          MODERNPHP_SCAN_INPUT_DIR: ${{ runner.temp }}/modernphp-scan
+      - name: Scan expanded PHP profile
+        if: matrix.php == '8.5.13'
+        uses: anchore/scan-action@e1165082ffb1fe366ebaf02d8526e7c4989ea9d2 # v7
+        with:
+          sbom: ${{ runner.temp }}/modernphp-scan/sbom.cdx.json
+          grype-version: 'v0.122.1'
+          output-format: json
+          output-file: ${{ runner.temp }}/modernphp-scan/grype.json
+          add-cpes-if-none: true
+          fail-build: false
+      - name: Verify the vulnerability report
+        if: matrix.php == '8.5.13'
+        run: jq -e '.matches | type == "array"' "$RUNNER_TEMP/modernphp-scan/grype.json"
+      - name: Upload the SBOM and vulnerability report
+        if: matrix.php == '8.5.13'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: modernphp-linux-amd64-php-8.5.13-vulnerability-scan
+          path: |
+            ${{ runner.temp }}/modernphp-scan/manifest.json
+            ${{ runner.temp }}/modernphp-scan/sbom.cdx.json
+            ${{ runner.temp }}/modernphp-scan/grype.json
+          if-no-files-found: error

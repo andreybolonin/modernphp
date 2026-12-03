@@ -185,6 +185,15 @@ func build(ctx context.Context, plan Plan, mode buildMode, modules string, log i
 	if err := os.WriteFile(filepath.Join(bundle, "manifest.json"), metadata.Bytes(), 0644); err != nil {
 		return err
 	}
+	if plan.Backend == "native" {
+		var sbom bytes.Buffer
+		if err := writeSBOM(&sbom, plan, manifest, info); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(bundle, "sbom.cdx.json"), sbom.Bytes(), 0644); err != nil {
+			return err
+		}
+	}
 	if err := os.Chmod(bundle, 0755); err != nil {
 		return err
 	}

@@ -89,6 +89,10 @@ The offline compilation command checks the complete input set before starting a 
 
 The default bundle is `dist/app/current`. It contains `app`, `manifest.json` and `licenses/`. Tools reading several members should resolve `current` once and use that generation for all reads. On build failure the previous published generation stays available. Old generations are retained.
 
+Native builds also publish `sbom.cdx.json` in CycloneDX 1.6 format. The SBOM records the executable SHA-256, native recipe sources and licenses, loaded PHP modules, and Go modules from the executable's build metadata. Its inventory covers ModernPHP's native recipes and runtime probe. The system libraries listed in the manifest, toolchain-supplied native libraries, and embedded application dependencies need separate inventory and scanning.
+
+Linux amd64 CI scans the expanded PHP 8.5.13 profile with Grype and uploads `grype.json` alongside the exact SBOM and build manifest. Go matches use package URLs. Grype can infer missing CPE identifiers for native libraries, so review those matches and check coverage before a release. Findings are reported for triage. Scanner errors fail the CI step. To scan another native bundle with the same matching options, run `grype sbom:dist/app/current/sbom.cdx.json --add-cpes-if-none -o json`.
+
 The executable targets Linux amd64/glibc. Consult the manifest's ELF dependency list and verify the actual runtime image before distribution. The [upstream ADR](docs/adr/0001-upstream-backend.md) describes online inputs and license coverage.
 
 ## Roadmap
