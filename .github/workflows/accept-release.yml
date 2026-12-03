@@ -60,6 +60,26 @@ jobs:
             --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
             --source-ref "refs/tags/$RELEASE_TAG"
           tar -xzf "$archive" -C "$RUNNER_TEMP"
+      - name: Scan the signed release SBOM
+        uses: anchore/scan-action@e1165082ffb1fe366ebaf02d8526e7c4989ea9d2 # v7
+        with:
+          sbom: ${{ runner.temp }}/modernphp-linux-amd64/example/sbom.cdx.json
+          grype-version: 'v0.122.1'
+          output-format: json
+          output-file: ${{ runner.temp }}/release/grype.json
+          add-cpes-if-none: true
+          fail-build: false
+      - name: Verify the scan report
+        run: jq -e '.matches | type == "array"' "$RUNNER_TEMP/release/grype.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-vulnerability-scan
+          path: |
+            ${{ runner.temp }}/release/grype.json
+            ${{ runner.temp }}/release/SHA256SUMS
+            ${{ runner.temp }}/modernphp-linux-amd64/example/manifest.json
+            ${{ runner.temp }}/modernphp-linux-amd64/example/sbom.cdx.json
+          if-no-files-found: error
       - name: Run the shipped example and rebuild from the shipped lock
         working-directory: ${{ runner.temp }}/modernphp-linux-amd64
         env:

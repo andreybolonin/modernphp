@@ -236,9 +236,9 @@ func autoconf(r Recipe, flags ...string) Recipe {
 }
 
 func openssl() Recipe {
-	r := library("openssl", "3.5.9",
-		"https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz",
-		"603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a", "Apache-2.0")
+	r := library("openssl", "3.5.10",
+		"https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz",
+		"809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03", "Apache-2.0")
 	r.Outputs = []string{"lib/libssl.a", "lib/libcrypto.a", "include/openssl/ssl.h", "lib/pkgconfig/openssl.pc"}
 	r.Commands = [][]string{
 		{"./Configure", "no-shared", "no-tests", "no-docs", "no-module", "-fPIC",
