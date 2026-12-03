@@ -150,6 +150,12 @@ func Profile(release PHPRelease, extensions []string) ([]Recipe, Recipe, []strin
 			commands = append(commands, []string{"cp", "-r", dependencyRoot + extension + "-source", "ext/" + extension})
 		}
 	}
+	if selections["imagick"] {
+		// Keep the other dependencies visible to PHP's configure checks.
+		commands = append(commands, []string{"/bin/sh", "-ec", `file=ext/imagick/imagemagick.m4
+grep -Fq 'export PKG_CONFIG_PATH="${IM_IMAGEMAGICK_PREFIX}/${PHP_LIBDIR}/pkgconfig"' "$file"
+sed -i '/export PKG_CONFIG_PATH=/s|/pkgconfig"$|/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"|' "$file"`})
+	}
 	if selections["pdo_pgsql"] {
 		// AC_CHECK_LIB places the additional archives after the probe object.
 		commands = append(commands, []string{"/bin/sh", "-ec", `grep -Fq 'PHP_CHECK_LIBRARY([pq], [PQencryptPasswordConn],' build/php.m4
