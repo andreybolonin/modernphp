@@ -106,7 +106,7 @@ func Profile(release PHPRelease, extensions []string) ([]Recipe, Recipe, []strin
 	cfg := slices.DeleteFunc(php.Commands[0], func(flag string) bool {
 		return flag == "--enable-filter" || flag == "--enable-session" || flag == "--enable-tokenizer"
 	})
-	cfg = append(cfg, "--disable-zend-signals", "--disable-zend-max-execution-timers", "--disable-opcache-jit")
+	cfg = append(cfg, "--disable-zend-max-execution-timers", "--disable-opcache-jit")
 	for _, ext := range extensionRecipes {
 		if selections[ext.name] {
 			if ext.flag != "" {

@@ -53,7 +53,7 @@ func PHPBootstrap(release PHPRelease) Recipe {
 		Commands: [][]string{
 			{"./configure", "--prefix=" + phpPrefix, "--disable-all", "--disable-cgi", "--disable-phpdbg",
 				"--enable-cli", "--enable-zts", "--enable-embed=static", release.picFlag, "--without-pear",
-				"--enable-filter", "--enable-session", "--enable-tokenizer"},
+				"--disable-zend-signals", "--enable-filter", "--enable-session", "--enable-tokenizer"},
 			{"make", "-j4"},
 			{"make", "install", "INSTALL_ROOT=/install"},
 			{"mkdir", "-p", "/install" + phpPrefix + "/licenses"},
