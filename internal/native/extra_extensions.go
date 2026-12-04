@@ -105,8 +105,10 @@ printf '%s\n' '#include "src/php/ext/grpc/php_grpc.h" /* phpext_grpc_ptr */' > p
 find . -type f \( -name '*.c' -o -name '*.h' -o -name '*.inc' \) \
   -exec sed -i -E \
   -e 's/(^|[^[:alnum:]_])(_?)upb_/\1\2mpb_/g' \
-  -e 's/(^|[^[:alnum:]_])(google_+protobuf_+|utf8_range_(IsValid|ValidPrefix))/\1modernphp_protobuf_\2/g' {} +
-sed -i -E 's/(^|[^[:alnum:]_])(_?kUpb|kWyhashSalt|encode_(longlength|message)|jsondec_epochdays)/\1modernphp_protobuf_\2/g' php-upb.c php-upb.h`}}
+  -e 's/(^|[^[:alnum:]_])(google_+protobuf_+|utf8_range_(IsValid|ValidPrefix)|_?kUpb)/\1modernphp_protobuf_\2/g' {} +
+sed -i -E 's/(^|[^[:alnum:]_])(kWyhashSalt|encode_(longlength|message)|jsondec_epochdays)/\1modernphp_protobuf_\2/g' php-upb.c php-upb.h
+# Prefer Protobuf's header even if gRPC's directory appears first in -I.
+sed -i 's|^#include "utf8_range.h"$|#include "third_party/utf8_range/utf8_range.h"|' php-upb.h`}}
 	yaml := peclSource("yaml", "2.3.0", "bc8404807a3a4dc896b310af21a7f8063aa238424ff77f27eb6ffa88b5874b8a", "MIT", "php_yaml.h")
 	return []Recipe{apcu, memcached, mongodb, amqp, grpc, protobuf, yaml}
 }
