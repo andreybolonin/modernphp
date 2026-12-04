@@ -11,21 +11,34 @@ cli=$(cd "$(dirname "$1")" && pwd -P)/$(basename "$1")
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 
-cp modernphp.yaml "$root/modernphp.yaml"
 version=${2:-8.5.13}
+mode=${3:-full}
+case "$version:$mode" in
+  8.5.13:full|8.5.13:catalog|8.6.0:full) ;;
+  *)
+    echo "unsupported acceptance version and mode: $version $mode" >&2
+    exit 1
+    ;;
+esac
+
+select_full_catalog() {
+  sed -i '/^extensions:/s/]$/, sqlite3, pdo_sqlite, simplexml, xmlreader, xmlwriter, soap, apcu, memcached, mongodb, amqp, grpc, protobuf, yaml]/' "$root/modernphp.yaml"
+}
+
+cp modernphp.yaml "$root/modernphp.yaml"
 case "$version" in
   8.5.13)
     # Exercise a manually selected profile that includes both the default and additional modules.
     sed -i '/^extensions:/s/]$/, filter, session, tokenizer, bcmath, calendar, ctype, exif, fileinfo, ftp, iconv, posix, shmop, sysvmsg, sysvsem, sysvshm, mysqli, pdo_mysql, gd, imagick, deepclone]/' "$root/modernphp.yaml"
-    cp "$root/modernphp.yaml" "$root/expanded.yaml"
+    if [ "$mode" = catalog ]; then
+      select_full_catalog
+    else
+      cp "$root/modernphp.yaml" "$root/expanded.yaml"
+    fi
     ;;
   8.6.0)
     sed -i "/^  version:/c\  version: '$version'" "$root/modernphp.yaml"
     sed -i '/^extensions:/c\extensions: [bcmath, ctype, filter, opcache, session, tokenizer]' "$root/modernphp.yaml"
-    ;;
-  *)
-    echo "no native acceptance profile for PHP $version" >&2
-    exit 1
     ;;
 esac
 mkdir -p "$root/fixtures"
@@ -70,6 +83,9 @@ with open(sys.argv[1]) as manifest:
 assert runtime["php"] == sys.argv[2], runtime
 assert runtime["zts"], runtime
 PYVERIFY
+if [ "$mode" = catalog ]; then
+  exit 0
+fi
 if [ "$version" = "8.6.0" ]; then
   if [ -n "${MODERNPHP_ACCEPTANCE_ARCHIVE:-}" ]; then
     bundle="$root/dist/app"
@@ -193,7 +209,7 @@ PYDEFAULT
 # Build the full catalog together once to catch static-link conflicts.
 # The expanded profile above covers repeated clean offline builds.
 cp "$root/expanded.yaml" "$root/modernphp.yaml"
-sed -i '/^extensions:/s/]$/, sqlite3, pdo_sqlite, simplexml, xmlreader, xmlwriter, soap, apcu, memcached, mongodb, amqp, grpc, protobuf, yaml]/' "$root/modernphp.yaml"
+select_full_catalog
 "$cli" lock --config "$root/modernphp.yaml"
 build extension-catalog
 MODERNPHP_EXPECTED_PHP=modernphp-updated tests/integration/smoke.sh "$root/dist/app"

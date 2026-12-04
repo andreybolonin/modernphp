@@ -165,7 +165,7 @@ The default bundle is `dist/app/current`. It contains `app`, `manifest.json` and
 
 Native Linux builds also publish `sbom.cdx.json` in CycloneDX 1.6 format. The SBOM records the executable SHA-256, native recipe sources and licenses, loaded PHP modules, and Go modules from the executable's build metadata. Its inventory covers ModernPHP's native recipes and runtime probe. The system libraries listed in the manifest, toolchain-supplied native libraries, and embedded application dependencies need separate inventory and scanning.
 
-Linux amd64 CI scans the expanded PHP 8.5.13 profile with Grype and uploads `grype.json` alongside the exact SBOM and build manifest. Go matches use package URLs. Grype can infer missing CPE identifiers for native libraries, so review those matches and check coverage before a release. Findings are reported for triage. Scanner errors fail the CI step. To scan another native bundle with the same matching options, run `grype sbom:dist/app/current/sbom.cdx.json --add-cpes-if-none -o json`.
+On release tags and manual runs, Linux amd64 CI scans the full PHP 8.5.13 catalog with Grype and uploads `grype.json` alongside the exact SBOM and build manifest. Go matches use package URLs. Grype can infer missing CPE identifiers for native libraries, so review those matches and check coverage before a release. Findings are reported for triage. Scanner errors fail the CI step. To scan another native bundle with the same matching options, run `grype sbom:dist/app/current/sbom.cdx.json --add-cpes-if-none -o json`.
 
 The manifest lists linked libraries for ELF on Linux and Mach-O on macOS. Verify the executable in its intended runtime environment before distribution. The [upstream ADR](docs/adr/0001-upstream-backend.md) describes online inputs and license coverage.
 
@@ -225,7 +225,7 @@ CGO_ENABLED=0 go build -o modernphp ./cmd/modernphp
 tests/integration/native-amd64.sh ./modernphp
 ```
 
-The acceptance suite covers the default and custom profiles, cache reuse, offline builds, and the full PHP 8.5 extension catalog. The smoke script needs Python 3.11 or newer. To run the recipe-level integration tests, use `MODERNPHP_NATIVE_INTEGRATION=1 go test -v -timeout 70m ./internal/native`.
+Branch pushes and pull requests build and smoke-test the full PHP 8.5 extension catalog once. Use `tests/integration/native-amd64.sh ./modernphp 8.5.13 catalog` to run the same check locally. Tags and manual runs of `ModernPHP Linux amd64` also check the default profile, cache reuse, clean offline builds and reproducibility, then scan the full catalog with Grype. Complete the tag run before publishing the release draft. The smoke script needs Python 3.11 or newer. To run the recipe-level integration tests, use `MODERNPHP_NATIVE_INTEGRATION=1 go test -v -timeout 70m ./internal/native`.
 
 See the [RFC](ModernPHP_RFC.md) for milestones, the [native recipe ADR](docs/adr/0002-native-recipe-order.md) for the build architecture, and the [reproducibility ADR](docs/adr/0003-offline-reproducibility.md) for how CI compares clean builds.
 

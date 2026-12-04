@@ -1,6 +1,10 @@
 name: ModernPHP Linux amd64
 
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' && github.event_name == 'push' || github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -23,10 +27,16 @@ jobs:
           ./modernphp doctor
           ./modernphp validate
           ./modernphp plan --json
-      - run: tests/integration/native-amd64.sh ./modernphp 8.5.13
+      - name: Build and smoke-test the full extension catalog
+        if: github.ref_type != 'tag' && github.event_name != 'workflow_dispatch'
+        run: tests/integration/native-amd64.sh ./modernphp 8.5.13 catalog
+      - name: Run full native acceptance
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        run: tests/integration/native-amd64.sh ./modernphp 8.5.13 full
         env:
           MODERNPHP_SCAN_INPUT_DIR: ${{ runner.temp }}/modernphp-scan
-      - name: Scan expanded PHP profile
+      - name: Scan the full PHP extension catalog
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
         uses: anchore/scan-action@e1165082ffb1fe366ebaf02d8526e7c4989ea9d2 # v7
         with:
           sbom: ${{ runner.temp }}/modernphp-scan/sbom.cdx.json
@@ -36,8 +46,10 @@ jobs:
           add-cpes-if-none: true
           fail-build: false
       - name: Verify the vulnerability report
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
         run: jq -e '.matches | type == "array"' "$RUNNER_TEMP/modernphp-scan/grype.json"
       - name: Upload the SBOM and vulnerability report
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: modernphp-linux-amd64-php-8.5.13-vulnerability-scan
