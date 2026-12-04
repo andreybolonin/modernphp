@@ -2,28 +2,70 @@
 
 **ModernPHP is a native PHP build system written in Go.**
 
-Build standalone PHP applications with FrankenPHP, parallel dependency compilation, and granular content-addressable artifact caching. No StaticPHP required.
+Build standalone PHP applications with FrankenPHP, parallel dependency compilation, and granular content-addressable artifact caching.
 
-The v0.2.0-alpha profile targets Linux amd64 with glibc and ships with PHP 8.5.13 ZTS and 14 extensions. ModernPHP can embed a prepared application directory and its supplied dependencies. The build needs network access to fetch pinned sources and Go modules. The resulting executable runs without a separate PHP installation on a compatible Linux system.
+## Get started
 
-## Quick start
+You need Docker with Buildx and internet access for the first build. Build the ModernPHP CLI with Go 1.25 or newer. The PHP application binary targets **Linux amd64 with glibc** and runs without a separate PHP installation. Use a compatible Linux host or container to run it.
 
-Use Go 1.25 or newer, a local Docker engine and Docker Buildx. Use a Linux amd64 Docker runner for native release validation.
+If you already have a release bundle, [verify and extract it](#verify-a-github-release) to get the CLI and an example app.
+
+### Build and run the example
 
 ```sh
+git clone https://github.com/andreybolonin/modernphp.git
+cd modernphp
 CGO_ENABLED=0 go build -o modernphp ./cmd/modernphp
 ./modernphp doctor
-./modernphp validate
-./modernphp plan --json
 ./modernphp build
-tests/integration/smoke.sh
 ```
 
-The smoke script also needs Python 3.11 or newer. Each command accepts `--config path/to/modernphp.yaml`. Paths in the YAML file are relative to its directory. The default configuration uses the native backend and the 14-extension P1 profile. `modernphp.upstream.yaml` retains the P0 reference configuration and its `filter`, `session` and `tokenizer` profile. To exercise the native bootstrap with that profile, pass `--backend=native --config modernphp.upstream.yaml`. Set `application.embed: false` for an executable without an embedded application.
+On Linux amd64, run the embedded example from the repository root.
 
-Use `application.exclude` for path patterns you want to omit. Patterns follow Go's `filepath.Match` syntax and match paths relative to the source root. ModernPHP skips source-control metadata and rejects symlinks and common credential filenames. Prepare inputs before invoking the build and omit credential material from the application.
+```sh
+./dist/app/current/app php-cli public/index.php
+./dist/app/current/app php-server --listen 127.0.0.1:8080
+```
 
-ModernPHP 1.0 supports FrankenPHP's built-in `php-server`, including automatic HTTPS with `--domain`. The built-in configuration obtains certificates as an ACME client. Caddy's `acme_server` handler issues certificates to other clients and is outside the 1.0 support scope. Leave it disabled in custom Caddy configurations.
+The CLI prints `modernphp-php`. With the server running, open `http://127.0.0.1:8080/` or run `curl http://127.0.0.1:8080/` in a second terminal. The first build fetches and compiles pinned dependencies. Try `./modernphp build` again to reuse the local artifact cache.
+
+### Build your own app
+
+Put `modernphp.yaml` next to your application directory. In this example, `app/public/index.php` is the HTTP entry point. Include any Composer dependencies you need in `app/vendor/` before building.
+
+```yaml
+schema: 1
+php:
+  version: '8.5.13'
+  zts: true
+target:
+  type: frankenphp
+  os: linux
+  arch: amd64
+  libc: glibc
+extensions: [pdo_mysql, mbstring, openssl]
+application:
+  path: app
+  embed: true
+build:
+  backend: native
+  cache: true
+output:
+  path: dist/app
+```
+
+If you are working outside the cloned repository, put the `modernphp` CLI on your `PATH` or invoke it by absolute path.
+
+```sh
+modernphp validate
+modernphp plan
+modernphp lock
+modernphp build --locked
+```
+
+Each command accepts `--config path/to/modernphp.yaml`. Paths in YAML are relative to that config file. Set `application.embed: false` to build a FrankenPHP runtime that reads your app from disk. Serve it with `app php-server --root /path/to/app/public --listen 127.0.0.1:8080`, using the generated binary at `dist/app/current/app`. Use `application.exclude` with Go `filepath.Match` patterns to omit files from the embedded app. Keep credentials outside the application directory.
+
+For a public domain, the built-in server supports automatic HTTPS through `php-server --domain example.com`. It obtains certificates as an ACME client. Caddy’s `acme_server` handler issues certificates to other clients and is outside the 1.0 support scope. Leave it disabled in custom Caddy configurations.
 
 ## Choose a PHP version
 
@@ -57,8 +99,7 @@ Select `session` alongside `redis` or `memcached` to enable the corresponding PH
 
 Select `sqlite3`, `pdo_sqlite`, or both. `pdo_sqlite` enables PDO, and `xmlreader` enables DOM. SQLite is built with runtime loading of external SQLite extensions disabled.
 
-For MySQL, select `mysqli`, `pdo_mysql`, or both. These use the bundled mysqlnd driver with TLS support. For image processing, `gd` uses bundled libgd with PNG and JPEG support. `imagick` uses a static ImageMagick build with PNG and JPEG delegates. These additions target PHP 8.5.13 and are pending a native CI run.
-
+For MySQL, select `mysqli`, `pdo_mysql`, or both. These use mysqlnd with TLS support. `gd` and `imagick` support PNG and JPEG. See [CI runs](https://github.com/andreybolonin/modernphp/actions/workflows/ci.yml) for Linux amd64 validation of the full catalog.
 
 ## Lock native build inputs
 
@@ -125,40 +166,23 @@ The archive includes the ModernPHP CLI, its license, and the locked example conf
 
 The `Accept ModernPHP release` workflow takes a release tag, verifies the downloaded archive, and scans its exact `example/sbom.cdx.json` with Grype. The resulting CI artifact contains the report, SBOM, build manifest, and release archive checksum.
 
-## Roadmap
-
-- **P0** Accepted on the local reference build. Native Linux amd64 benchmark comparisons remain part of P1 validation.
-- **P1** Build PHP ZTS and FrankenPHP through independent native recipes. Add dependency-level artifact caching and verify the 14-extension profile.
-- **P2** Lock and verify resolved build inputs, add offline cache retrieval and enable offline compilation.
-- **P3** Verify Linux amd64 and the configurable extension catalog. Publish SBOM, signatures and provenance.
-
-## Verification
-
-- [x] CLI compiles without CGO. Strict configuration, deterministic planning and secret-file rejection pass unit tests.
-- [x] Publication tests cover concurrent writers and a failure after staging a generation.
-- [x] The fixture passed a local amd64-emulated build and clean Debian CLI and HTTP smoke tests.
-- [x] P1 native Linux amd64 verified all 14 extensions, the embedded PHP and static asset, and cache reuse.
-- [ ] Cold, unchanged and one-PHP-file-change benchmarks compare the CLI with direct upstream on the same native runner.
-
 ## Development and release checks
 
-The native recipe and cache tests are available in `internal/native`. Run the real compiler tests on a host with Docker Buildx and network access to the pinned source archives.
-
 ```sh
-MODERNPHP_NATIVE_INTEGRATION=1 go test -v -timeout 70m ./internal/native
+go test -race ./...
+go vet ./...
 ```
 
-Native builds use the pinned compiler image for toolchain isolation. Go runs each recipe and links the pinned FrankenPHP sources directly. Use `plan --json` to see recipe dependencies and `build.cache: false` to bypass the compiled-result cache. `MODERNPHP_CACHE_DIR` overrides the default user cache directory.
-
-Run the release acceptance script on Linux x86_64 with a Linux x86_64 Docker daemon.
+Run the native compiler and acceptance checks on a Linux amd64 runner with Docker Buildx.
 
 ```sh
+CGO_ENABLED=0 go build -o modernphp ./cmd/modernphp
 tests/integration/native-amd64.sh ./modernphp
 ```
 
-The script builds the 14-extension profile, checks PHP and static HTTP content in clean Debian, verifies a warm cache hit, changes one PHP file to verify that only final linking runs again, and tests offline restoration and compilation with an empty result cache. See the [native recipe ADR](docs/adr/0002-native-recipe-order.md) for the build and verification status.
+The acceptance suite covers the default and custom profiles, cache reuse, offline builds, and the full PHP 8.5 extension catalog. The smoke script needs Python 3.11 or newer. To run the recipe-level integration tests, use `MODERNPHP_NATIVE_INTEGRATION=1 go test -v -timeout 70m ./internal/native`.
 
-The release job records the SHA-256 values from two clean offline compilations. See the [reproducibility ADR](docs/adr/0003-offline-reproducibility.md) for the comparison criteria.
+See the [RFC](ModernPHP_RFC.md) for milestones, the [native recipe ADR](docs/adr/0002-native-recipe-order.md) for the build architecture, and the [reproducibility ADR](docs/adr/0003-offline-reproducibility.md) for how CI compares clean builds.
 
 ## License
 
