@@ -80,23 +80,17 @@ jobs:
             ${{ runner.temp }}/modernphp-linux-amd64/example/manifest.json
             ${{ runner.temp }}/modernphp-linux-amd64/example/sbom.cdx.json
           if-no-files-found: error
-      - name: Run the shipped example and rebuild from the shipped lock
+      - name: Smoke-test the downloaded Linux bundle
         working-directory: ${{ runner.temp }}/modernphp-linux-amd64
-        env:
-          MODERNPHP_CACHE_DIR: ${{ runner.temp }}/release-acceptance-cache
         run: |
           sha256sum --check SHA256SUMS
           ./modernphp --help
           ./modernphp validate
-          ./modernphp prepare --locked
+          docker pull --platform linux/amd64 "$(jq -er .runtime_image example/manifest.json)"
           mkdir shipped
           ln -s ../example shipped/current
           "$GITHUB_WORKSPACE/tests/integration/smoke.sh" shipped
-          sudo unshare --net -- runuser -u "$(id -un)" -- env PATH="$PATH" \
-            MODERNPHP_CACHE_DIR="$MODERNPHP_CACHE_DIR" ./modernphp build --offline --locked --compile
-          "$GITHUB_WORKSPACE/tests/integration/smoke.sh" dist/app
           {
             printf '### %s Linux amd64 release verification\n\n' "$RELEASE_TAG"
             printf 'Shipped example SHA-256: `%s`\n\n' "$(jq -er .binary_sha256 example/manifest.json)"
-            printf 'Clean offline rebuild SHA-256: `%s`\n' "$(jq -er .binary_sha256 dist/app/current/manifest.json)"
           } >> "$GITHUB_STEP_SUMMARY"

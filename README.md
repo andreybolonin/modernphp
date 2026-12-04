@@ -191,7 +191,7 @@ sha256sum --check SHA256SUMS
 
 The archive includes the ModernPHP CLI, its license, and the locked example configuration and source. The `example/` directory contains the verified FrankenPHP executable, its manifest, SBOM, and license files.
 
-The `Accept ModernPHP release` workflow takes a release tag, verifies the downloaded archive, and scans its exact `example/sbom.cdx.json` with Grype. The resulting CI artifact contains the report, SBOM, build manifest, and release archive checksum.
+The `Accept ModernPHP release` workflow checks the downloaded archive's SHA-256 and signature, runs the shipped CLI and HTTP example, and scans its exact `example/sbom.cdx.json` with Grype. The resulting CI artifact contains the report, SBOM, build manifest, and release archive checksum. The full `ModernPHP Linux amd64` workflow covers clean offline compilation.
 
 ### Install the Apple Silicon CLI
 
