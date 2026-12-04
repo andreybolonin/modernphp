@@ -159,6 +159,70 @@ Run `prepare` with network access. It fetches the pinned compiler and Debian ima
 
 The offline compilation command checks the complete input set before starting a compiler. It runs each recipe and FrankenPHP linking with Docker networking disabled and image pulling blocked. It can reuse cached outputs. Set `build.cache: false` to bypass the compiled-result cache. If a lockfile was produced by an older recipe registry, refresh it with `modernphp lock` before preparing inputs.
 
+## Compare with StaticPHP CLI
+
+For a FrankenPHP application, `modernphp.yaml` describes the PHP version,
+extensions, target platform, and application directory together. StaticPHP CLI
+also supports a YAML build configuration through [`craft.yml`](https://static-php.dev/en/guide/first-build.html).
+ModernPHP's project lockfile records the resolved build inputs, including
+container image digests, recipe keys, and checksums for source archives.
+Commit `modernphp.lock` with the YAML and use `modernphp build --locked` in CI
+to catch changes to those inputs. PHP application edits leave the lockfile
+unchanged and can reuse the compiled PHP and extension artifacts.
+
+ModernPHP's Go build engine runs up to two independent dependency build tasks
+at a time when their prerequisites are ready. For example, a profile with
+`openssl` and `intl` can compile OpenSSL and ICU concurrently. The
+minimal benchmark below focuses on the build and cache behavior of the two
+backends. A profile with multiple native libraries is needed to measure
+the effect of dependency parallelism.
+
+### Build timings
+
+One [GitHub Actions run](https://github.com/andreybolonin/modernphp/actions/runs/47355511896)
+on Ubuntu 24.04, Linux amd64, with 4 vCPUs. The upstream builder used StaticPHP
+CLI v3.0.0 (unstable). Both executables passed the same CLI and HTTP checks
+after each build.
+
+| Scenario | ModernPHP native | FrankenPHP + StaticPHP CLI |
+|---|---:|---:|
+| Cold build | 226.22 s | 276.03 s |
+| Rebuild without changes | 2.38 s | 1.05 s |
+| Rebuild after editing one PHP file | 74.29 s | 242.48 s |
+| Executable size | 112.97 MiB | 76.93 MiB |
+
+In this run, ModernPHP took 18% less time on a cold build. After a PHP edit,
+it reused the compiled PHP and took 69% less time to build. The
+upstream recipe completed the unchanged build sooner and produced the
+smaller executable.
+
+### Reproduce the build comparison
+
+Run the benchmark from the repository root on native Linux amd64 with Docker
+and Buildx.
+
+```sh
+CGO_ENABLED=0 go build -o modernphp ./cmd/modernphp
+benchmarks/staticphp.sh ./modernphp /tmp/modernphp-benchmark
+```
+
+The script compares ModernPHP's native backend with FrankenPHP's
+`build-static.sh` (which invokes StaticPHP CLI) through the upstream backend.
+Both build the same embedded fixture with FrankenPHP 1.14.0, PHP 8.5.13 ZTS,
+and the requested extensions `filter`, `session`, and `tokenizer`. Each
+backend gets a fresh BuildKit builder for the first build and keeps it for
+the unchanged rebuild and the rebuild after editing one PHP file.
+The upstream recipe keeps Docker's normal layer cache. It uses no additional
+cache mounts for StaticPHP CLI's intermediate outputs, so an application edit
+invalidates its combined compile-and-embed layer. The native backend also
+keeps its per-recipe artifact cache between builds.
+
+Timings include downloads, compilation, and bundle publication performed by
+the build command. CLI compilation, builder startup, lockfile creation,
+and the separate CLI and HTTP smoke tests are outside the timed interval.
+The script saves each timing, build log, and binary manifest in the results
+directory.
+
 ## Output
 
 The default bundle is `dist/app/current`. It contains `app`, `manifest.json` and `licenses/`. Tools reading several members should resolve `current` once and use that generation for all reads. On build failure the previous published generation stays available. Old generations are retained.
