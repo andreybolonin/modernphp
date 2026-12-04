@@ -79,7 +79,7 @@ extensions: [bcmath, ctype, filter, opcache, session, tokenizer]
 ```
 
 - **8.5.13** is the default and supports the full extension catalog below. The existing `8.5` alias resolves to this exact version.
-- **8.6.0** is experimental. Its initial profile permits `bcmath`, `ctype`, `filter`, `opcache`, `session`, and `tokenizer`. Omit `extensions` to select this profile, or specify a subset. Its native CI job checks a locked build and the embedded fixture on Linux amd64.
+- **8.6.0** is supported with a limited extension catalog. Select from `bcmath`, `ctype`, `filter`, `opcache`, `session`, and `tokenizer`. Omit `extensions` to select this profile, or specify a subset. CI compiles the locked profile offline and checks the downloaded bundle on a separate Linux amd64 runner.
 
 An unsupported version or extension combination fails during planning. Refresh the lockfile after switching versions. The upstream reference backend uses 8.5.13.
 

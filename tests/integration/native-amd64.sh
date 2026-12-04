@@ -46,7 +46,21 @@ build() {
   grep -E '^\[|^(real|user|sys) ' "$log"
 }
 
-build cold
+offline() {
+  sudo unshare --net -- runuser -u "$(id -un)" -- env PATH="$PATH" MODERNPHP_CACHE_DIR="$root/cache" \
+    "$cli" build --offline --locked --config "$root/modernphp.yaml" "$@"
+}
+
+if [ "$version" = "8.6.0" ]; then
+  "$cli" prepare --locked --config "$root/modernphp.yaml"
+  offline --compile >"$root/offline-compile.log" 2>&1 || { cat "$root/offline-compile.log"; exit 1; }
+  grep -E '^\[' "$root/offline-compile.log"
+  grep -q '^\[php-profile\] cache miss' "$root/offline-compile.log"
+  grep -q '^\[frankenphp\] cache miss' "$root/offline-compile.log"
+  cmp "$root/modernphp.lock" "$root/original.lock"
+else
+  build cold
+fi
 tests/integration/smoke.sh "$root/dist/app"
 python3 - "$root/dist/app/current/manifest.json" "$version" <<'PYVERIFY'
 import json
@@ -57,6 +71,10 @@ assert runtime["php"] == sys.argv[2], runtime
 assert runtime["zts"], runtime
 PYVERIFY
 if [ "$version" = "8.6.0" ]; then
+  if [ -n "${MODERNPHP_ACCEPTANCE_ARCHIVE:-}" ]; then
+    bundle="$root/dist/app"
+    tar -C "$bundle" -czf "$MODERNPHP_ACCEPTANCE_ARCHIVE" current "$(readlink "$bundle/current")"
+  fi
   exit 0
 fi
 build warm
@@ -66,10 +84,6 @@ if grep -q 'cache miss' "$root/warm.log"; then
   exit 1
 fi
 
-offline() {
-  sudo unshare --net -- runuser -u "$(id -un)" -- env PATH="$PATH" MODERNPHP_CACHE_DIR="$root/cache" \
-    "$cli" build --offline --locked --config "$root/modernphp.yaml" "$@"
-}
 
 offline >"$root/offline.log" 2>&1 || { cat "$root/offline.log"; exit 1; }
 grep -q '^\[frankenphp\] offline cache hit' "$root/offline.log"
