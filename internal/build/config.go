@@ -81,8 +81,9 @@ func LoadBackend(path, backend string) (Plan, error) {
 		return Plan{}, err
 	}
 	defer file.Close()
-	want := Target{"frankenphp", "linux", "amd64", "glibc"}
-	cfg := config{Schema: 1, Target: want}
+	linux := Target{"frankenphp", "linux", "amd64", "glibc"}
+	darwin := Target{"frankenphp", "darwin", "arm64", "libsystem"}
+	cfg := config{Schema: 1, Target: Target{Type: linux.Type, OS: linux.OS, Arch: linux.Arch}}
 	cfg.PHP.Version, cfg.PHP.ZTS = "8.5", true
 	cfg.Build.Backend = "native"
 	cfg.Build.Cache = true
@@ -101,8 +102,17 @@ func LoadBackend(path, backend string) (Plan, error) {
 	if backend != "" {
 		cfg.Build.Backend = backend
 	}
-	if cfg.Schema != 1 || cfg.Target != want || !cfg.PHP.ZTS {
-		return Plan{}, errors.New("requires schema 1, FrankenPHP linux/amd64/glibc and PHP ZTS")
+	if cfg.Target.Libc == "" {
+		cfg.Target.Libc = linux.Libc
+		if cfg.Target.OS == darwin.OS {
+			cfg.Target.Libc = darwin.Libc
+		}
+	}
+	if cfg.Schema != 1 || (cfg.Target != linux && cfg.Target != darwin) || !cfg.PHP.ZTS {
+		return Plan{}, errors.New("requires schema 1, FrankenPHP linux/amd64/glibc or darwin/arm64/libsystem, and PHP ZTS")
+	}
+	if cfg.Target == darwin && cfg.Build.Backend != "native" {
+		return Plan{}, errors.New("darwin/arm64 requires the native backend")
 	}
 	release, err := native.ResolvePHPVersion(cfg.PHP.Version)
 	if err != nil {
@@ -119,6 +129,9 @@ func LoadBackend(path, backend string) (Plan, error) {
 	case "native":
 		if cfg.Extensions == nil {
 			cfg.Extensions = release.DefaultExtensions()
+			if cfg.Target == darwin {
+				cfg.Extensions = slices.Clone(bootstrapExtensions)
+			}
 		}
 	default:
 		return Plan{}, fmt.Errorf("unsupported backend %q", cfg.Build.Backend)
@@ -184,7 +197,15 @@ func LoadBackend(path, backend string) (Plan, error) {
 		ZTS: cfg.PHP.ZTS, Extensions: cfg.Extensions, App: app, Embed: cfg.Application.Embed,
 		Exclude: cfg.Application.Exclude, Output: out, Builder: builderImage, Runtime: runtimeImage,
 	}
-	if plan.Backend == "native" {
+	if plan.Target == darwin {
+		plan.Builder, plan.Runtime = "", ""
+		for _, name := range plan.Extensions {
+			if name == "" || strings.TrimSpace(name) != name {
+				return Plan{}, fmt.Errorf("invalid PHP extension %q", name)
+			}
+		}
+		plan.Steps = []NativeStep{{ID: "host-libphp"}, {ID: "frankenphp", Dependencies: []string{"host-libphp"}}}
+	} else if plan.Backend == "native" {
 		nodes, _, err := nativeNodes(plan, "")
 		if err != nil {
 			return Plan{}, err

@@ -33,6 +33,9 @@ type buildLock struct {
 }
 
 func resolveLock(plan Plan) (buildLock, error) {
+	if plan.Target.OS == "darwin" {
+		return buildLock{}, errors.New("locking and offline builds are unavailable for the macOS host PHP target")
+	}
 	if plan.Backend != "native" {
 		return buildLock{}, errors.New("lockfiles require the native backend")
 	}

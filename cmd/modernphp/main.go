@@ -65,16 +65,16 @@ func run(ctx context.Context, args []string) error {
 	}
 
 	if args[0] == "doctor" {
-		var err error
-		flags.Visit(func(f *flag.Flag) {
-			if f.Name == "config" {
-				_, err = build.Load(*config)
-			}
-		})
+		plan, err := build.Load(*config)
 		if err != nil {
-			return err
+			explicit := false
+			flags.Visit(func(f *flag.Flag) { explicit = explicit || f.Name == "config" })
+			_, statErr := os.Stat(*config)
+			if explicit || !errors.Is(statErr, os.ErrNotExist) {
+				return err
+			}
 		}
-		return build.Doctor(ctx, os.Stdout)
+		return build.Doctor(ctx, plan, os.Stdout)
 	}
 	plan, err := build.LoadBackend(*config, backend)
 	if err != nil {

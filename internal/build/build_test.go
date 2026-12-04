@@ -50,6 +50,25 @@ func TestConfig(t *testing.T) {
 	}
 }
 
+func TestDarwinTargetUsesHostPHP(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "modernphp.yaml")
+	writeFile(t, path, "target: {os: darwin, arch: arm64}\napplication: {embed: false}\nextensions: [redis]\n")
+	plan, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Target != (Target{"frankenphp", "darwin", "arm64", "libsystem"}) ||
+		plan.Builder != "" || plan.Runtime != "" || len(plan.Steps) != 2 || plan.Steps[0].ID != "host-libphp" {
+		t.Fatalf("unexpected macOS plan: %+v", plan)
+	}
+	if _, err := WriteLock(path, plan); err == nil {
+		t.Fatal("created a lockfile for host PHP")
+	}
+	if _, err := LoadBackend(path, "upstream"); err == nil {
+		t.Fatal("accepted the Linux upstream backend for macOS")
+	}
+}
+
 func TestStage(t *testing.T) {
 	app := t.TempDir()
 	root := t.TempDir()

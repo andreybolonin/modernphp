@@ -73,11 +73,20 @@ type Manifest struct {
 	DockerfileDigest      string   `json:"dockerfile_sha256,omitempty"`
 	SHA256                string   `json:"binary_sha256"`
 	ELFLibraries          []string `json:"elf_libraries"`
+	MachOLibraries        []string `json:"macho_libraries,omitempty"`
 }
 
-func Doctor(ctx context.Context, w io.Writer) error {
+func Doctor(ctx context.Context, plan Plan, w io.Writer) error {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
+	if plan.Target.OS == "darwin" {
+		config, _, err := darwinPHPConfig(ctx, plan, w)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(w, "darwin/arm64: PHP %s ZTS via %s\n", plan.PHP, config)
+		return nil
+	}
 	info := exec.CommandContext(ctx, "docker", "info", "--format", "{{.OSType}}/{{.Architecture}}")
 	info.Stderr = w
 	out, err := info.Output()
@@ -148,7 +157,9 @@ func build(ctx context.Context, plan Plan, mode buildMode, modules string, log i
 		Schema: 1, Backend: plan.Backend, Target: plan.Target, Builder: plan.Builder,
 		Verifier: plan.Runtime, FrankenPHP: frankenRevision, Requested: plan.Extensions, AppDigest: appDigest,
 	}
-	if plan.Backend == "native" {
+	if plan.Target.OS == "darwin" {
+		err = buildDarwin(ctx, plan, contextDir, bundle, log)
+	} else if plan.Backend == "native" {
 		manifest.NativeArtifact, err = buildNative(ctx, plan, contextDir, appDigest, bundle, mode, modules, log)
 	} else {
 		err = buildUpstream(ctx, plan, contextDir, bundle, log, &manifest)
@@ -158,7 +169,11 @@ func build(ctx context.Context, plan Plan, mode buildMode, modules string, log i
 	}
 
 	binary := filepath.Join(bundle, "app")
-	libraries, err := checkELF(binary)
+	if plan.Target.OS == "darwin" {
+		manifest.MachOLibraries, err = checkMachO(binary)
+	} else {
+		manifest.ELFLibraries, err = checkELF(binary)
+	}
 	if err != nil {
 		return err
 	}
@@ -177,7 +192,6 @@ func build(ctx context.Context, plan Plan, mode buildMode, modules string, log i
 	manifest.GoToolchain = info.GoVersion
 	manifest.Runtime = runtime
 	manifest.SHA256 = hash
-	manifest.ELFLibraries = libraries
 	var metadata bytes.Buffer
 	if err := WriteJSON(&metadata, manifest); err != nil {
 		return err
@@ -185,7 +199,7 @@ func build(ctx context.Context, plan Plan, mode buildMode, modules string, log i
 	if err := os.WriteFile(filepath.Join(bundle, "manifest.json"), metadata.Bytes(), 0644); err != nil {
 		return err
 	}
-	if plan.Backend == "native" {
+	if plan.Backend == "native" && plan.Target.OS == "linux" {
 		var sbom bytes.Buffer
 		if err := writeSBOM(&sbom, plan, manifest, info); err != nil {
 			return err
@@ -245,6 +259,9 @@ func csvOption(fields ...string) string {
 }
 
 func verify(ctx context.Context, plan Plan, binary string, offline bool, log io.Writer) (Runtime, error) {
+	if plan.Target.OS == "darwin" {
+		return probeLocalPHP(ctx, plan, binary, []string{"php-cli"}, log)
+	}
 	if offline {
 		if err := native.CheckLocalImage(ctx, plan.Runtime); err != nil {
 			return Runtime{}, fmt.Errorf("offline verification requires local image %s: %w", plan.Runtime, err)
@@ -273,6 +290,10 @@ func verify(ctx context.Context, plan Plan, binary string, offline bool, log io.
 	if err != nil {
 		return Runtime{}, fmt.Errorf("runtime probe: %w", err)
 	}
+	return parseRuntime(plan, result)
+}
+
+func parseRuntime(plan Plan, result []byte) (Runtime, error) {
 	var runtime Runtime
 	if err := json.Unmarshal(result, &runtime); err != nil {
 		return Runtime{}, fmt.Errorf("parse runtime probe: %w", err)

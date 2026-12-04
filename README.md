@@ -6,7 +6,7 @@ Build standalone PHP applications with FrankenPHP, parallel dependency compilati
 
 ## Get started
 
-You need Docker with Buildx and internet access for the first build. Build the ModernPHP CLI with Go 1.25 or newer. The PHP application binary targets **Linux amd64 with glibc** and runs without a separate PHP installation. Use a compatible Linux host or container to run it.
+The default build targets **Linux amd64 with glibc** and requires Docker with Buildx and internet access for the first build. Build the ModernPHP CLI with Go 1.25 or newer. On an Apple Silicon Mac, you can also [build and run the PHP application natively](#build-a-php-application-for-apple-silicon).
 
 Use a [release bundle](#verify-a-github-release) to install a prebuilt CLI. The Linux amd64 archive also contains a runnable example app. The [Apple Silicon archive](#install-the-apple-silicon-cli) contains the macOS CLI.
 
@@ -66,6 +66,33 @@ modernphp build --locked
 Each command accepts `--config path/to/modernphp.yaml`. Paths in YAML are relative to that config file. Set `application.embed: false` to build a FrankenPHP runtime that reads your app from disk. Serve it with `app php-server --root /path/to/app/public --listen 127.0.0.1:8080`, using the generated binary at `dist/app/current/app`. Use `application.exclude` with Go `filepath.Match` patterns to omit files from the embedded app. Keep credentials outside the application directory.
 
 For a public domain, the built-in server supports automatic HTTPS through `php-server --domain example.com`. It obtains certificates as an ACME client. Caddy’s `acme_server` handler issues certificates to other clients and is outside the 1.0 support scope. Leave it disabled in custom Caddy configurations.
+
+### Build a PHP application for Apple Silicon
+
+On an Apple Silicon Mac, select the macOS target in `modernphp.yaml`.
+
+```yaml
+php:
+  version: '8.5.13'
+  zts: true
+target:
+  type: frankenphp
+  os: darwin
+  arch: arm64
+  libc: libsystem
+extensions: [filter, session, tokenizer]
+```
+
+Keep the `application` and `output` settings from your own configuration. This target builds with Go 1.27.3 or newer, Clang from the Xcode Command Line Tools, `pkg-config` with `libxml-2.0`, and a local PHP ZTS installation of the configured version with the embed SAPI and headers. See the [FrankenPHP build guide](https://frankenphp.dev/docs/compile/) for preparing PHP on macOS.
+
+```sh
+export MODERNPHP_PHP_CONFIG=/path/to/php-zts/bin/php-config
+modernphp doctor
+modernphp build
+./dist/app/current/app php-server --listen 127.0.0.1:8080
+```
+
+If the matching `php-config` is already on your `PATH`, omit the export. The `extensions` field checks the modules provided by your local PHP. The resulting executable runs directly on macOS and uses your installed `libphp` when linked dynamically. The macOS target uses host dependencies and the Go build cache. Lockfiles, offline builds and the native dependency SBOM apply to the Linux target.
 
 ## Choose a PHP version
 
@@ -136,11 +163,11 @@ The offline compilation command checks the complete input set before starting a 
 
 The default bundle is `dist/app/current`. It contains `app`, `manifest.json` and `licenses/`. Tools reading several members should resolve `current` once and use that generation for all reads. On build failure the previous published generation stays available. Old generations are retained.
 
-Native builds also publish `sbom.cdx.json` in CycloneDX 1.6 format. The SBOM records the executable SHA-256, native recipe sources and licenses, loaded PHP modules, and Go modules from the executable's build metadata. Its inventory covers ModernPHP's native recipes and runtime probe. The system libraries listed in the manifest, toolchain-supplied native libraries, and embedded application dependencies need separate inventory and scanning.
+Native Linux builds also publish `sbom.cdx.json` in CycloneDX 1.6 format. The SBOM records the executable SHA-256, native recipe sources and licenses, loaded PHP modules, and Go modules from the executable's build metadata. Its inventory covers ModernPHP's native recipes and runtime probe. The system libraries listed in the manifest, toolchain-supplied native libraries, and embedded application dependencies need separate inventory and scanning.
 
 Linux amd64 CI scans the expanded PHP 8.5.13 profile with Grype and uploads `grype.json` alongside the exact SBOM and build manifest. Go matches use package URLs. Grype can infer missing CPE identifiers for native libraries, so review those matches and check coverage before a release. Findings are reported for triage. Scanner errors fail the CI step. To scan another native bundle with the same matching options, run `grype sbom:dist/app/current/sbom.cdx.json --add-cpes-if-none -o json`.
 
-The executable targets Linux amd64/glibc. Consult the manifest's ELF dependency list and verify the actual runtime image before distribution. The [upstream ADR](docs/adr/0001-upstream-backend.md) describes online inputs and license coverage.
+The manifest lists linked libraries for ELF on Linux and Mach-O on macOS. Verify the executable in its intended runtime environment before distribution. The [upstream ADR](docs/adr/0001-upstream-backend.md) describes online inputs and license coverage.
 
 ### Verify a GitHub release
 
@@ -182,7 +209,7 @@ tar -xzf "$archive"
 ./modernphp-darwin-arm64/modernphp --help
 ```
 
-The CLI runs natively on macOS. It uses Docker with Linux amd64 support to build the PHP executable, which runs in a Linux amd64 container or on a compatible Linux host.
+The CLI runs natively on macOS. Select `darwin/arm64` to build an app for your Mac, or use the default Linux target with Docker and Linux amd64 support.
 
 ## Development and release checks
 
