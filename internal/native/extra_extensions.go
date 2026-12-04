@@ -89,8 +89,14 @@ sed -i '/^if test "$PHP_GRPC" != "no"; then$/a\
   PKG_CHECK_MODULES([MODERNPHP_GRPC_ZLIB], [zlib])\
   PHP_EVAL_INCLINE([$MODERNPHP_GRPC_ZLIB_CFLAGS])\
   PHP_EVAL_LIBLINE([$MODERNPHP_GRPC_ZLIB_LIBS], [GRPC_SHARED_LIBADD])' config.m4
-# Avoid filling the builder with debug data from the bundled C++ sources.
-sed -i -E '/^  C(XX)?FLAGS=/s/ -g -O2/ -O2/' config.m4
+# gRPC's restrictions apply only to its own sources. PHP intl needs RTTI.
+sed -i -E '/^  C(XX)?FLAGS=/d' config.m4
+sed -i '$i\
+  PHP_ADD_MAKEFILE_FRAGMENT' config.m4
+cat > Makefile.frag <<'EOF'
+ext/grpc/%.lo: CFLAGS_CLEAN += -std=c11 -O2 -g0 -Wno-error=attributes
+ext/grpc/%.lo: CXXFLAGS_CLEAN += -std=c++17 -fno-exceptions -fno-rtti -O2 -g0 -Wno-error=attributes
+EOF
 # PHP discovers built-in module headers at the extension root.
 printf '%s\n' '#include "src/php/ext/grpc/php_grpc.h" /* phpext_grpc_ptr */' > php_grpc.h`}}
 	grpc.Outputs = append(grpc.Outputs, "php_grpc.h")
