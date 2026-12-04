@@ -8,7 +8,7 @@ Build standalone PHP applications with FrankenPHP, parallel dependency compilati
 
 You need Docker with Buildx and internet access for the first build. Build the ModernPHP CLI with Go 1.25 or newer. The PHP application binary targets **Linux amd64 with glibc** and runs without a separate PHP installation. Use a compatible Linux host or container to run it.
 
-If you already have a release bundle, [verify and extract it](#verify-a-github-release) to get the CLI and an example app.
+Use a [release bundle](#verify-a-github-release) to install a prebuilt CLI. The Linux amd64 archive also contains a runnable example app. The [Apple Silicon archive](#install-the-apple-silicon-cli) contains the macOS CLI.
 
 ### Build and run the example
 
@@ -151,7 +151,7 @@ Download `modernphp-linux-amd64.tar.gz`, `SHA256SUMS`, and `provenance.sigstore.
 ```sh
 tag=v1.0.0-rc.1
 repo=andreybolonin/modernphp
-sha256sum --check SHA256SUMS
+sha256sum --ignore-missing --check SHA256SUMS
 gh attestation verify modernphp-linux-amd64.tar.gz \
   --bundle provenance.sigstore.json --repo "$repo" \
   --signer-workflow "$repo/.github/workflows/release.yml" \
@@ -165,6 +165,24 @@ sha256sum --check SHA256SUMS
 The archive includes the ModernPHP CLI, its license, and the locked example configuration and source. The `example/` directory contains the verified FrankenPHP executable, its manifest, SBOM, and license files.
 
 The `Accept ModernPHP release` workflow takes a release tag, verifies the downloaded archive, and scans its exact `example/sbom.cdx.json` with Grype. The resulting CI artifact contains the report, SBOM, build manifest, and release archive checksum.
+
+### Install the Apple Silicon CLI
+
+On an Apple Silicon Mac, download `modernphp-darwin-arm64.tar.gz`, `SHA256SUMS`, and `provenance.sigstore.json` from the same GitHub release. Set `tag` to that release tag before running the verification commands.
+
+```sh
+repo=andreybolonin/modernphp
+archive=modernphp-darwin-arm64.tar.gz
+grep "  $archive$" SHA256SUMS | shasum -a 256 --check
+gh attestation verify "$archive" \
+  --bundle provenance.sigstore.json --repo "$repo" \
+  --signer-workflow "$repo/.github/workflows/release.yml" \
+  --source-ref "refs/tags/$tag"
+tar -xzf "$archive"
+./modernphp-darwin-arm64/modernphp --help
+```
+
+The CLI runs natively on macOS. It uses Docker with Linux amd64 support to build the PHP executable, which runs in a Linux amd64 container or on a compatible Linux host.
 
 ## Development and release checks
 

@@ -54,7 +54,7 @@ jobs:
         run: |
           test "$(uname -m)" = x86_64
           archive=modernphp-linux-amd64.tar.gz
-          sha256sum --check SHA256SUMS
+          sha256sum --ignore-missing --check SHA256SUMS
           gh attestation verify "$archive" \
             --bundle provenance.sigstore.json --repo "$GITHUB_REPOSITORY" \
             --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
