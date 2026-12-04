@@ -248,7 +248,7 @@ func TestCustomExtensionProfile(t *testing.T) {
 	}
 }
 
-func TestPHPConfigurePICFlagDependsOnVersion(t *testing.T) {
+func TestPHPBootstrapConfigureFlags(t *testing.T) {
 	for version, expected := range map[string]string{
 		DefaultPHPVersion: "--with-pic",
 		"8.6.0":           "--enable-pic",
@@ -258,8 +258,10 @@ func TestPHPConfigurePICFlagDependsOnVersion(t *testing.T) {
 			t.Fatal(err)
 		}
 		flags := PHPBootstrap(release).Commands[0]
-		if !slices.Contains(flags, expected) {
-			t.Errorf("PHP %s configure is missing %s", version, expected)
+		for _, required := range []string{expected, "--disable-zend-signals"} {
+			if !slices.Contains(flags, required) {
+				t.Errorf("PHP %s configure is missing %s", version, required)
+			}
 		}
 	}
 }
