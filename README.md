@@ -227,6 +227,8 @@ tests/integration/native-amd64.sh ./modernphp
 
 Branch pushes and pull requests build and smoke-test the full PHP 8.5 extension catalog once. Use `tests/integration/native-amd64.sh ./modernphp 8.5.13 catalog` to run the same check locally. Tags and manual runs of `ModernPHP Linux amd64` also check the default profile, cache reuse, clean offline builds and reproducibility, then scan the full catalog with Grype. Complete the tag run before publishing the release draft. The smoke script needs Python 3.11 or newer. To run the recipe-level integration tests, use `MODERNPHP_NATIVE_INTEGRATION=1 go test -v -timeout 70m ./internal/native`.
 
+The branch and PR workflow restores native source archives from the GitHub Actions cache. ModernPHP rechecks each archive against its pinned SHA-256 before use. The full acceptance workflow starts with a fresh ModernPHP cache.
+
 See the [RFC](ModernPHP_RFC.md) for milestones, the [native recipe ADR](docs/adr/0002-native-recipe-order.md) for the build architecture, and the [reproducibility ADR](docs/adr/0003-offline-reproducibility.md) for how CI compares clean builds.
 
 ## License

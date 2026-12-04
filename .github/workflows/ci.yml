@@ -27,9 +27,25 @@ jobs:
           ./modernphp doctor
           ./modernphp validate
           ./modernphp plan --json
+      - name: Restore native source archives
+        id: native-sources
+        if: github.ref_type != 'tag' && github.event_name != 'workflow_dispatch'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/modernphp-native-sources/*/source.tar.gz
+          key: modernphp-sources-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('internal/native/*.go') }}
+          restore-keys: modernphp-sources-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: Build and smoke-test the full extension catalog
         if: github.ref_type != 'tag' && github.event_name != 'workflow_dispatch'
         run: tests/integration/native-amd64.sh ./modernphp 8.5.13 catalog
+        env:
+          MODERNPHP_CI_SOURCES: ${{ runner.temp }}/modernphp-native-sources
+      - name: Save native source archives
+        if: steps.native-sources.outcome == 'success' && steps.native-sources.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/modernphp-native-sources/*/source.tar.gz
+          key: ${{ steps.native-sources.outputs.cache-primary-key }}
       - name: Run full native acceptance
         if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
         run: tests/integration/native-amd64.sh ./modernphp 8.5.13 full
