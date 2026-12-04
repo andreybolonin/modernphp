@@ -44,10 +44,18 @@ esac
 mkdir -p "$root/fixtures"
 cp -R fixtures/php "$root/fixtures/php"
 export MODERNPHP_CACHE_DIR="$root/cache"
-if [ "$mode" = catalog ] && [ -n "${MODERNPHP_CI_SOURCES:-}" ]; then
-  mkdir -p "$MODERNPHP_CACHE_DIR" "$MODERNPHP_CI_SOURCES"
-  source_cache=$(cd "$MODERNPHP_CI_SOURCES" && pwd -P)
-  ln -s "$source_cache" "$MODERNPHP_CACHE_DIR/sources"
+link_ci_cache() {
+  mkdir -p "$MODERNPHP_CACHE_DIR" "$1"
+  cache_path=$(cd "$1" && pwd -P)
+  ln -s "$cache_path" "$MODERNPHP_CACHE_DIR/$2"
+}
+if [ "$mode" = catalog ]; then
+  if [ -n "${MODERNPHP_CI_SOURCES:-}" ]; then
+    link_ci_cache "$MODERNPHP_CI_SOURCES" sources
+  fi
+  if [ -n "${MODERNPHP_CI_ARTIFACTS:-}" ]; then
+    link_ci_cache "$MODERNPHP_CI_ARTIFACTS" artifacts
+  fi
 fi
 
 "$cli" lock --config "$root/modernphp.yaml"

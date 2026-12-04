@@ -35,17 +35,40 @@ jobs:
           path: ${{ runner.temp }}/modernphp-native-sources/*/source.tar.gz
           key: modernphp-sources-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('internal/native/*.go') }}
           restore-keys: modernphp-sources-v1-${{ runner.os }}-${{ runner.arch }}-
+      - name: Restore compiled native dependencies
+        id: native-artifacts
+        if: github.ref_type != 'tag' && github.event_name != 'workflow_dispatch'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ${{ runner.temp }}/modernphp-native-artifacts/v1/*/[0-9a-f]*/output
+            ${{ runner.temp }}/modernphp-native-artifacts/v1/*/[0-9a-f]*/sha256
+            !${{ runner.temp }}/modernphp-native-artifacts/v1/frankenphp/**
+            !${{ runner.temp }}/modernphp-native-artifacts/v1/*-source/**
+          key: modernphp-compiled-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('internal/native/*.go', 'internal/build/config.go', 'internal/build/native.go', 'modernphp.yaml', 'tests/integration/native-amd64.sh') }}
+          restore-keys: modernphp-compiled-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: Build and smoke-test the full extension catalog
         if: github.ref_type != 'tag' && github.event_name != 'workflow_dispatch'
         run: tests/integration/native-amd64.sh ./modernphp 8.5.13 catalog
         env:
           MODERNPHP_CI_SOURCES: ${{ runner.temp }}/modernphp-native-sources
+          MODERNPHP_CI_ARTIFACTS: ${{ runner.temp }}/modernphp-native-artifacts
       - name: Save native source archives
         if: steps.native-sources.outcome == 'success' && steps.native-sources.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ runner.temp }}/modernphp-native-sources/*/source.tar.gz
           key: ${{ steps.native-sources.outputs.cache-primary-key }}
+      - name: Save compiled native dependencies
+        if: steps.native-artifacts.outcome == 'success' && steps.native-artifacts.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ${{ runner.temp }}/modernphp-native-artifacts/v1/*/[0-9a-f]*/output
+            ${{ runner.temp }}/modernphp-native-artifacts/v1/*/[0-9a-f]*/sha256
+            !${{ runner.temp }}/modernphp-native-artifacts/v1/frankenphp/**
+            !${{ runner.temp }}/modernphp-native-artifacts/v1/*-source/**
+          key: ${{ steps.native-artifacts.outputs.cache-primary-key }}
       - name: Run full native acceptance
         if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
         run: tests/integration/native-amd64.sh ./modernphp 8.5.13 full
