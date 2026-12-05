@@ -37,7 +37,7 @@ cpp_archive="$(g++ -print-file-name=libstdc++.a)"
 php_libs="$(/opt/modernphp/php/bin/php-config --libs | sed "s@-lstdc++\$@$cpp_archive@; s@-lstdc++ @$cpp_archive @g")"
 export CGO_LDFLAGS="-L/opt/modernphp/php/lib -lphp $(/opt/modernphp/php/bin/php-config --ldflags) $php_libs -lpthread"
 cd caddy
-go build -mod=readonly -trimpath -buildmode=pie -tags=nobrotli,nowatcher,nomercure -ldflags="-linkmode=external -extldflags=-static-libgcc" -o /out/app ./frankenphp
+go build -mod=readonly -trimpath -buildmode=pie -tags=nobrotli,nowatcher,nomercure -ldflags="-linkmode=external -extldflags '-static-libgcc -Wl,--gc-sections'" -o /out/app ./frankenphp
 go mod verify
 (cd .. && sha256sum -c /tmp/modernphp-module-checksums)
 go version -m /out/app >/out/licenses/build-info.txt

@@ -1,30 +1,46 @@
-name: ModernPHP and StaticPHP CLI benchmark
+name: Measure Linux linker garbage collection
 on:
   push:
-    branches: [benchmark/staticphp-cli]
-  workflow_dispatch:
+    branches: [benchmark/gc-sections]
 permissions:
   contents: read
 jobs:
   compare:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - uses: actions/setup-go@v5
         with:
           go-version: '1.27.4'
-      - run: CGO_ENABLED=0 go build -o modernphp ./cmd/modernphp
-      - name: Compare both backends on the same runner
-        run: benchmarks/staticphp.sh ./modernphp "$RUNNER_TEMP/benchmark"
-      - name: Publish measurements
-        if: always()
+      - name: Build both CLI variants
         run: |
-          if test -f "$RUNNER_TEMP/benchmark/timings.md"; then
-            cat "$RUNNER_TEMP/benchmark/timings.md" >> "$GITHUB_STEP_SUMMARY"
-          fi
+          mkdir "$RUNNER_TEMP/baseline"
+          git archive HEAD^ | tar -x -C "$RUNNER_TEMP/baseline"
+          (cd "$RUNNER_TEMP/baseline" && CGO_ENABLED=0 go build -o "$RUNNER_TEMP/before" ./cmd/modernphp)
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/after" ./cmd/modernphp
+      - name: Compare and smoke-test both executables
+        run: |
+          cp modernphp.upstream.yaml minimal.yaml
+          sed -i 's/backend: upstream/backend: native/' minimal.yaml
+          export MODERNPHP_CACHE_DIR="$RUNNER_TEMP/cache"
+          results="$RUNNER_TEMP/gc-sections"
+          mkdir "$results"
+          for variant in before after; do
+            cli="$RUNNER_TEMP/$variant"
+            "$cli" lock --config minimal.yaml
+            "$cli" build --locked --config minimal.yaml 2>&1 | tee "$results/$variant.log"
+            tests/integration/smoke.sh dist/upstream
+            cp dist/upstream/current/manifest.json "$results/$variant.json"
+            stat -Lc '%s' dist/upstream/current/app >"$results/$variant.bytes"
+          done
+          before=$(cat "$results/before.bytes")
+          after=$(cat "$results/after.bytes")
+          echo "Before: $before bytes; after: $after bytes" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: staticphp-benchmark
-          path: ${{ runner.temp }}/benchmark
+          name: gc-sections
+          path: ${{ runner.temp }}/gc-sections
